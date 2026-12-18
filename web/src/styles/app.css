@@ -7397,9 +7397,17 @@ a svg,
 .usage {
   display: inline-flex;
   align-items: center;
-  gap: var(--pad-1);
+  gap: var(--pad-3);
   flex-shrink: 0;
   color: var(--moss);
+}
+
+/* One window of the plan. Each takes its own tone, so a five-hour window about
+   to run out shows red even while the week is calm. */
+.usage-window {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pad-1);
 }
 
 /* It leads the strip, so it needs a rule after it — without one it reads as a
@@ -7450,7 +7458,7 @@ a svg,
 }
 
 /* ── What the machine is doing ──────────────────────────────────────────────
-   No bar. The plan window above already spends one, and a strip with three of
+   No bar. The plan windows above already spend two, and a strip with more of
    them stops being a strip. Grey until it is the answer to "why is this slow". */
 .machine {
   display: inline-flex;

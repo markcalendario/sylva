@@ -950,6 +950,27 @@ export interface PermissionRequest {
 
 export type PermissionAnswer = "allow" | "allow-always" | "deny";
 
+// ---------- Agent sign-in ----------
+
+/**
+ * How agents pay for their work.
+ *
+ * - `subscription` uses the claude.ai login Claude Code already stores.
+ * - `apiKey` uses an Anthropic API key, billed to its Console organization.
+ */
+export type AgentAuthMode = "subscription" | "apiKey";
+
+/**
+ * What the browser is told about the sign-in. The key itself never leaves the
+ * server: the page gets only whether one is saved and its last four characters,
+ * enough to recognise which key it is.
+ */
+export interface AgentAuthStatus {
+  mode: AgentAuthMode;
+  hasKey: boolean;
+  keyHint: string | null;
+}
+
 export type AgentAvailability = { available: true } | { available: false; reason: string };
 
 // ---------- File activity ----------

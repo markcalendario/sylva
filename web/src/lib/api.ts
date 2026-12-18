@@ -1,4 +1,6 @@
 import type {
+  AgentAuthMode,
+  AgentAuthStatus,
   AgentAvailability,
   AgentCommand,
   AgentEvent,
@@ -325,6 +327,12 @@ export const api = {
   preferences: () => request<AppPreferences>("/api/preferences"),
   setPreferences: (prefs: AppPreferences) =>
     request<AppPreferences>("/api/preferences", { method: "PUT", body: JSON.stringify(prefs) }),
+
+  /** How agents sign in. The key is never sent back, only its last four characters. */
+  agentAuth: () => request<AgentAuthStatus>("/api/auth"),
+  /** `apiKey` absent keeps the saved key, null forgets it, a string replaces it. */
+  setAgentAuth: (body: { mode: AgentAuthMode; apiKey?: string | null }) =>
+    request<AgentAuthStatus>("/api/auth", { method: "PUT", body: JSON.stringify(body) }),
 
   globalSettings: () => request<AgentSettings>("/api/settings"),
   setGlobalSettings: (settings: AgentSettings) =>

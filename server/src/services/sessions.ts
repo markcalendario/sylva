@@ -13,6 +13,8 @@ import {
   circleMembers,
   GROVE_ID,
   isAssistantId,
+  type AgentAuthMode,
+  type AgentAuthStatus,
   type AgentAvailability,
   type AgentEvent,
   type PermissionAnswer,
@@ -492,6 +494,19 @@ export class SessionManager {
   }
 
   /**
+   * Switch how agents sign in. Every running session restarts so its next turn
+   * uses the new sign-in; conversations resume as they do for any restart.
+   */
+  async setAgentAuth(mode: AgentAuthMode, apiKey?: string | null): Promise<AgentAuthStatus> {
+    await this.store.setAgentAuth(mode, apiKey);
+    // A failure under the old sign-in says nothing about the new one.
+    this.availability = { available: true };
+    this.hub.broadcast({ type: "agent.availability", availability: this.availability });
+    for (const worktreeId of [...this.byWorktree.keys()]) await this.restart(worktreeId);
+    return this.store.agentAuth;
+  }
+
+  /**
    * Send this dryad back to the sapling it was. Three things carry a
    * conversation forward and all three go: the SDK session id the next prompt
    * would resume into, the transcript on disk, and the running cost. What the
@@ -761,12 +776,14 @@ export class SessionManager {
       prefs.permissionMode === "full"
         ? {
             cwd: target.cwd,
+            env: this.store.agentEnv(),
             permissionMode: "bypassPermissions",
             allowDangerouslySkipPermissions: true,
             ...tuning,
           }
         : {
             cwd: target.cwd,
+            env: this.store.agentEnv(),
             permissionMode: prefs.permissionMode === "supervised" ? "default" : "acceptEdits",
             canUseTool: this.makeCanUseTool(session),
             ...tuning,

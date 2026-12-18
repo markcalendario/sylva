@@ -66,6 +66,21 @@ const globalSettingsSchema = z.object({
   effort: effortSchema.nullable(),
 });
 
+/**
+ * An API key is checked for shape only: whether it works is for the first turn
+ * to find out, and Anthropic's own error says why far better than a guess here.
+ */
+const authSchema = z.object({
+  mode: z.enum(["subscription", "apiKey"]),
+  // Absent keeps the saved key, null forgets it, a string replaces it.
+  apiKey: z
+    .string()
+    .trim()
+    .regex(/^sk-ant-[A-Za-z0-9_-]{20,300}$/, "That doesn't look like an Anthropic API key")
+    .nullable()
+    .optional(),
+});
+
 /** Absent keys inherit global; present keys (including null) override it. */
 const overridesSchema = z.object({
   permissionMode: permissionModeSchema.optional(),
@@ -170,6 +185,17 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
   });
 
   app.get("/api/settings", async () => ctx.store.globalSettings);
+
+  app.get("/api/auth", async () => ctx.store.agentAuth);
+
+  app.put("/api/auth", async (req) => {
+    const { mode, apiKey } = authSchema.parse(req.body);
+    const willHaveKey = apiKey === undefined ? ctx.store.agentAuth.hasKey : apiKey !== null;
+    if (mode === "apiKey" && !willHaveKey) throw badRequest("Add an API key to use API mode");
+    const status = await sessions.setAgentAuth(mode, apiKey);
+    ctx.usage.reset();
+    return status;
+  });
 
   app.get("/api/preferences", async () => ctx.store.preferences);
 
