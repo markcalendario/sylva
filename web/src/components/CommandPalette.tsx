@@ -60,6 +60,7 @@ export function CommandPalette({ onHelp }: { onHelp: () => void }) {
   const index = useSylva((s) => s.worktreeIndex);
   const statuses = useSylva((s) => s.statuses);
   const knownCircles = useSylva((s) => s.knownCircles);
+  const assistantIndex = useSylva((s) => s.assistantIndex);
   const sidebarCollapsed = useSylva((s) => s.sidebarCollapsed);
 
   const targetId = pane.worktreeId;
@@ -134,6 +135,25 @@ export function CommandPalette({ onHelp }: { onHelp: () => void }) {
         icon: <PanelsTopLeft size={13} />,
         run: () => {
           store.openCircle(circleMembers(id) ?? []);
+          close();
+        },
+      });
+    }
+
+    // ---- Assistants, under the worktrees they work in ----
+    for (const [id, assistant] of Object.entries(assistantIndex)) {
+      const place = index[assistant.worktreeId];
+      out.push({
+        id: `assistant:${id}`,
+        group: "Worktrees",
+        label: assistant.name,
+        hint: place
+          ? `assistant in ${worktreeLabel(place.branch, assistant.worktreeId.slice(0, 7))}`
+          : "assistant",
+        keywords: `assistant agent ${place?.repoName ?? ""} ${place?.branch ?? ""}`,
+        icon: <Bot size={13} />,
+        run: () => {
+          store.openAssistant(assistant.worktreeId, id);
           close();
         },
       });
@@ -359,6 +379,7 @@ export function CommandPalette({ onHelp }: { onHelp: () => void }) {
     index,
     statuses,
     knownCircles,
+    assistantIndex,
     pane,
     targetId,
     members,
@@ -457,6 +478,7 @@ export function CommandPalette({ onHelp }: { onHelp: () => void }) {
 
 const TAB_LABEL: Record<Tab, string> = {
   agent: "Agent",
+  assistants: "Assistants",
   files: "Files",
   git: "Git",
   terminal: "Terminal",

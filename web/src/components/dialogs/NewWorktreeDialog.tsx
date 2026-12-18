@@ -33,7 +33,14 @@ function search(branches: BranchInfo[], query: string): BranchInfo[] {
       const rank = name === q ? 0 : at === 0 ? 1 : name[at - 1] === "/" ? 2 : 3;
       return [{ branch, rank, at }];
     })
-    .sort((a, b) => a.rank - b.rank || a.at - b.at || a.branch.name.localeCompare(b.branch.name))
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        a.at - b.at ||
+        // Local before remote-only: the one on this machine is usually meant.
+        Number(Boolean(a.branch.remote)) - Number(Boolean(b.branch.remote)) ||
+        a.branch.name.localeCompare(b.branch.name),
+    )
     .slice(0, MAX_MATCHES)
     .map((m) => m.branch);
 }
@@ -73,6 +80,8 @@ export function NewWorktreeDialog({
   const [branchQuery, setBranchQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Fetching from the remote so its newest branches show up in the list. */
+  const [fetching, setFetching] = useState(false);
   /**
    * Fetch before cutting the tree.
    *
@@ -102,6 +111,20 @@ export function NewWorktreeDialog({
   const newBranch = branchFor(kind, name);
   const taken = allBranches.some((b) => b.name === newBranch);
   const ready = mode === "new" ? Boolean(newBranch) && !taken : Boolean(branch.trim());
+  const chosenRemote = allBranches.find((b) => b.name === branch)?.remote;
+
+  const fetchRemote = async () => {
+    setFetching(true);
+    setError(null);
+    try {
+      await api.fetchRepo(targetRepoId);
+      await qc.invalidateQueries({ queryKey: ["branches"] });
+    } catch (e) {
+      setError(e instanceof ApiFailure ? (e.detail ?? e.message) : "Fetch failed");
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -173,7 +196,7 @@ export function NewWorktreeDialog({
             setBranch("");
             setBranchQuery("");
           }}
-          data-tip="Check out a branch that has no worktree yet"
+          data-tip="Check out a branch that has no worktree yet — local, or pushed to the remote"
         >
           Existing branch
         </button>
@@ -206,10 +229,11 @@ export function NewWorktreeDialog({
           <>
             <div className="field">
               Kind
-              {/* Three, and no "other". A prefix is only worth having if it is
-                  the same three words every time — a free-text prefix box
-                  produces `feat/`, `feature/` and `features/` inside a month,
-                  and then the list sorts into three piles of the same thing. */}
+              {/* A fixed list, and no "other". A prefix is only worth having if
+                  it is the same handful of words every time — a free-text
+                  prefix box produces `feat/`, `feature/` and `features/` inside
+                  a month, and then the list sorts into three piles of the same
+                  thing. */}
               <div className="seg">
                 {WORKTREE_KINDS.map((k) => (
                   <button
@@ -264,7 +288,7 @@ export function NewWorktreeDialog({
               />
               <datalist id="worktree-base-refs">
                 {allBranches.map((b) => (
-                  <option key={b.name} value={b.name} />
+                  <option key={b.name} value={b.remote ? `${b.remote}/${b.name}` : b.name} />
                 ))}
               </datalist>
             </label>
@@ -275,18 +299,32 @@ export function NewWorktreeDialog({
             {/* A repository with two hundred branches makes a <select> useless,
                 and the name you want is usually one you can half-remember —
                 so this is a search box with the matches under it. */}
-            <input
-              autoFocus
-              className="mono-input"
-              placeholder="Search branches…"
-              value={branchQuery}
-              onChange={(e) => setBranchQuery(e.target.value)}
-              aria-label="Search branches"
-              data-tip="Type any part of a branch name to narrow the list"
-            />
+            <div className="branch-search">
+              <input
+                autoFocus
+                className="mono-input"
+                placeholder="Search branches…"
+                value={branchQuery}
+                onChange={(e) => setBranchQuery(e.target.value)}
+                aria-label="Search branches"
+                data-tip="Type any part of a branch name to narrow the list"
+              />
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => void fetchRemote()}
+                disabled={fetching || busy || !targetRepoId}
+                data-tip="Fetch from the remote so branches pushed there show up here"
+              >
+                <RefreshCw size={12} className={fetching ? "spin" : ""} aria-hidden />{" "}
+                {fetching ? "Fetching…" : "Fetch"}
+              </button>
+            </div>
             {branch && (
               <div className="branch-chosen">
-                <span className="branch-chosen-label">checking out</span>
+                <span className="branch-chosen-label">
+                  {chosenRemote ? `tracking ${chosenRemote}/` : "checking out"}
+                </span>
                 <code>{branch}</code>
                 <button
                   type="button"
@@ -321,11 +359,14 @@ export function NewWorktreeDialog({
                       data-tip={
                         b.isCurrent
                           ? "The branch this repository's main worktree is on"
-                          : "Check this branch out in the new worktree"
+                          : b.remote
+                            ? `Only on ${b.remote} — a local branch tracking it is created`
+                            : "Check this branch out in the new worktree"
                       }
                     >
                       <span className="branch-option-name">{b.name}</span>
                       {b.isCurrent && <span className="branch-option-tag">current</span>}
+                      {b.remote && <span className="branch-option-tag">{b.remote}</span>}
                     </button>
                   </li>
                 ))}

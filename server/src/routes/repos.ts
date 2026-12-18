@@ -17,13 +17,14 @@ const createWorktreeSchema = z.object({
 const removeWorktreeSchema = z
   .object({ force: z.boolean().optional(), deleteBranch: z.boolean().optional() })
   .default({});
+const assistantSchema = z.object({ name: z.string().min(1).max(60) });
 const focusSchema = z.object({ worktreeId: z.string().nullable() });
 const openWorktreesSchema = z
   .object({ worktreeIds: z.array(z.string().min(1)).max(8).default([]) })
   .default({ worktreeIds: [] });
 
 export function registerRepoRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { workspace, terminals } = ctx;
+  const { workspace, terminals, sessions } = ctx;
 
   app.get("/api/repos", async () => workspace.listRepos());
 
@@ -73,7 +74,58 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: AppContext): void 
     // its terminals are unreachable — still running, in a directory that
     // isn't there any more.
     terminals.closeForWorktree(worktreeId);
+    // An assistant is a session pointed at this directory. Left running it
+    // would keep talking to a folder git is about to delete, so each one is
+    // stopped and its transcript cleared before the worktree goes.
+    for (const assistant of workspace.assistantsForWorktree(worktreeId)) {
+      await sessions.clearSession(assistant.id).catch(() => {});
+    }
     await workspace.removeWorktree(worktreeId, body.force ?? false, body.deleteBranch ?? false);
+    return { ok: true };
+  });
+
+  /**
+   * Every assistant in a repository, across its worktrees.
+   *
+   * One request per repository, because that is the shape of the sidebar: the
+   * client groups them by worktree itself rather than asking thirty times.
+   */
+  app.get("/api/repos/:repoId/assistants", async (req) => {
+    const { repoId } = req.params as { repoId: string };
+    return workspace.listAssistants(repoId);
+  });
+
+  /** Just this worktree's, for the pane that only knows which worktree it is. */
+  app.get("/api/worktrees/:worktreeId/assistants", async (req) => {
+    const { worktreeId } = req.params as { worktreeId: string };
+    return workspace.assistantsForWorktree(worktreeId);
+  });
+
+  app.post("/api/worktrees/:worktreeId/assistants", async (req, reply) => {
+    const { worktreeId } = req.params as { worktreeId: string };
+    const body = assistantSchema.parse(req.body);
+    const assistant = await workspace.createAssistant(worktreeId, body.name);
+    reply.code(201);
+    return assistant;
+  });
+
+  app.patch("/api/assistants/:assistantId", async (req) => {
+    const { assistantId } = req.params as { assistantId: string };
+    const body = assistantSchema.parse(req.body);
+    return workspace.renameAssistant(assistantId, body.name);
+  });
+
+  /**
+   * Remove one, conversation and all.
+   *
+   * Deliberately the whole thing: an assistant *is* its conversation, so
+   * keeping the transcript of one nobody can reach again would only be litter
+   * in ~/.sylva that no screen in the app can show you.
+   */
+  app.delete("/api/assistants/:assistantId", async (req) => {
+    const { assistantId } = req.params as { assistantId: string };
+    await sessions.clearSession(assistantId);
+    await workspace.removeAssistant(assistantId);
     return { ok: true };
   });
 

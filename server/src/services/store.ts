@@ -8,6 +8,7 @@ import {
   toPermissionMode,
   type AgentSettings,
   type AppPreferences,
+  type Assistant,
   type Repo,
   type WorktreeOverrides,
 } from "sylva-shared";
@@ -27,6 +28,13 @@ export interface PersistedSession {
 interface RegistryFile {
   repos: Omit<Repo, "available">[];
   sessions: PersistedSession[];
+  /**
+   * Extra agents people have made inside a worktree. Kept here rather than
+   * derived from the sessions, because an assistant exists — with a name, on
+   * the sidebar — from the moment you make it, which is usually before anyone
+   * has said a word to it.
+   */
+  assistants: Assistant[];
 }
 
 /**
@@ -49,7 +57,7 @@ interface SettingsFile {
  * to.
  */
 function blankRegistry(): RegistryFile {
-  return { repos: [], sessions: [] };
+  return { repos: [], sessions: [], assistants: [] };
 }
 
 function blankSettings(): SettingsFile {
@@ -64,6 +72,7 @@ function blankSettings(): SettingsFile {
  * Persistence for Sylva's state under ~/.sylva/ (override with SYLVA_HOME):
  *   settings.json          agent defaults, app preferences, worktree overrides
  *   registry.json          repos + session metadata
+ *   layout.json            the workspace layout: worktree order, open pane, tabs
  *   sessions/<id>.jsonl    agent transcripts
  *
  * None of it lives in your repository, so none of it can be committed.
@@ -116,6 +125,8 @@ export class Store {
   readonly sessionsDir: string;
   private registryPath: string;
   private settingsPath: string;
+  private layoutPath: string;
+  private layoutData: Record<string, unknown> = {};
   private data: RegistryFile = blankRegistry();
   private settings: SettingsFile = blankSettings();
   private writeChain: Promise<void> = Promise.resolve();
@@ -125,6 +136,7 @@ export class Store {
     this.sessionsDir = join(this.baseDir, "sessions");
     this.registryPath = join(this.baseDir, "registry.json");
     this.settingsPath = join(this.baseDir, "settings.json");
+    this.layoutPath = join(this.baseDir, "layout.json");
   }
 
   async init(): Promise<void> {
@@ -137,6 +149,8 @@ export class Store {
       this.data = {
         repos: Array.isArray(parsed.repos) ? parsed.repos : [],
         sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+        // Absent in every registry written before assistants existed.
+        assistants: Array.isArray(parsed.assistants) ? parsed.assistants : [],
       };
       // Settings used to live here; keep them if settings.json isn't written yet.
       legacy = parsed;
@@ -151,6 +165,16 @@ export class Store {
       };
     } catch {
       stored = null;
+    }
+
+    try {
+      const parsed = JSON.parse(await readFile(this.layoutPath, "utf8")) as unknown;
+      this.layoutData =
+        parsed && typeof parsed === "object" && !Array.isArray(parsed)
+          ? (parsed as Record<string, unknown>)
+          : {};
+    } catch {
+      this.layoutData = {};
     }
 
     const source = stored ?? legacy;
@@ -203,6 +227,10 @@ export class Store {
     return this.data.sessions;
   }
 
+  get assistants(): Assistant[] {
+    return this.data.assistants;
+  }
+
   async addRepo(repo: Omit<Repo, "available">): Promise<void> {
     this.data.repos.push(repo);
     await this.flush();
@@ -211,6 +239,26 @@ export class Store {
   async removeRepo(id: string): Promise<void> {
     this.data.repos = this.data.repos.filter((r) => r.id !== id);
     this.data.sessions = this.data.sessions.filter((s) => s.repoId !== id);
+    this.data.assistants = this.data.assistants.filter((a) => a.repoId !== id);
+    await this.flush();
+  }
+
+  async addAssistant(assistant: Assistant): Promise<void> {
+    this.data.assistants.push(assistant);
+    await this.flush();
+  }
+
+  async renameAssistant(id: string, name: string): Promise<Assistant | null> {
+    const assistant = this.data.assistants.find((a) => a.id === id);
+    if (!assistant) return null;
+    assistant.name = name;
+    await this.flush();
+    return assistant;
+  }
+
+  /** Forget one. Its session record and transcript are the caller's to clear. */
+  async removeAssistant(id: string): Promise<void> {
+    this.data.assistants = this.data.assistants.filter((a) => a.id !== id);
     await this.flush();
   }
 
@@ -262,6 +310,20 @@ export class Store {
     if (Object.keys(overrides).length === 0) delete this.settings.prefs[worktreeId];
     else this.settings.prefs[worktreeId] = overrides;
     await this.flushSettings();
+  }
+
+  /**
+   * The workspace layout, kept here rather than in the browser so every
+   * address and device that opens Sylva shows the same workspace. The browser
+   * owns what each value means; this only keeps them.
+   */
+  get layout(): Record<string, unknown> {
+    return this.layoutData;
+  }
+
+  async setLayout(key: string, value: unknown): Promise<void> {
+    this.layoutData[key] = value;
+    await this.write(this.layoutPath, this.layoutData);
   }
 
   transcriptPath(sessionId: string): string {

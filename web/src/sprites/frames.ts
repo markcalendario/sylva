@@ -15,6 +15,18 @@
  */
 export type SpriteState = "idle" | "working" | "success" | "blocked" | "error";
 
+/**
+ * Which creature is being drawn.
+ *
+ * A worktree gets a dryad, as it always has. An assistant — a second agent in
+ * a worktree that already has one — gets a wisp: the same face, drawn on a
+ * smaller, cooler, footless thing that hovers. That difference is the whole
+ * point of it being a second drawing rather than a second colour: on a sidebar
+ * row at 16px you can tell a silhouette with legs from one with a tail long
+ * before you can tell green from blue.
+ */
+export type SpriteKind = "dryad" | "assistant";
+
 export const GRID = 24;
 
 export const PALETTE: Record<string, string> = {
@@ -31,13 +43,19 @@ export const PALETTE: Record<string, string> = {
   a: "#ffb454", // firefly
   y: "#fff0b8", // sparkle
   r: "#ff6b5b", // fluster
+  // The wisp: cool where the dryad is green, so the two never read as the same
+  // creature in two moods.
+  N: "#1b2b3d", // wisp outline
+  i: "#cfe9ff", // wisp highlight (upper left)
+  b: "#8fc4ea", // wisp body
+  n: "#6795bd", // wisp shadow
 };
 
 /**
- * The shared body. `E`/`F` mark the 3x4 eye wells, `M` the mouth.
+ * The dryad's body. `E`/`F` mark the 3x4 eye wells, `M` the mouth.
  * Every row is exactly GRID characters wide.
  */
-const BODY = [
+const DRYAD_BODY = [
   "........................", // 0
   "........................", // 1
   ".........ee..ee.........", // 2
@@ -61,6 +79,39 @@ const BODY = [
   ".......OOOOOOOOOO.......", // 20
   "........OO....OO........", // 21
   "........................", // 22
+  "........................", // 23
+];
+
+/**
+ * The wisp's body: a hovering lantern with a spark over it and a tail where
+ * the dryad has feet. The eye wells and the mouth sit on the same rows and the
+ * same columns as the dryad's, so both creatures are built by the same code and
+ * every expression works on either without being drawn twice.
+ */
+const ASSISTANT_BODY = [
+  "........................", // 0
+  "...........y............", // 1
+  "..........yay...........", // 2
+  "...........a............", // 3
+  "........................", // 4
+  ".......NNNNNNNNNN.......", // 5
+  ".....NiiiiiiiiiiiiN.....", // 6
+  "....NiiiiiiiiiiiiiiN....", // 7
+  "...NiiiiiiiiiiiiiiiiN...", // 8
+  "...NiiiiiiiibbbbbbbbN...", // 9
+  "..NiiiiiibbbbbbbbbbbbN..", // 10
+  "..NiiiEEEbbbbFFFbbbbbN..", // 11
+  "..NiibEEEbbbbFFFbbbbbN..", // 12
+  "..NibbEEEbbbbFFFbbbbbN..", // 13
+  "..NbbbEEEbbbbFFFbbbbbN..", // 14
+  "..NbbbbbbbbbbbbbbbbbbN..", // 15
+  "..NbbbbbbbbMMbbbbbbbbN..", // 16
+  "..NnnnnnnnnnnnnnnnnnnN..", // 17
+  "....NnnnnnnnnnnnnnnN....", // 18
+  ".......NnnnnnnnnN.......", // 19
+  ".........NnnnnN.........", // 20
+  "..........NnnN..........", // 21
+  "...........NN...........", // 22
   "........................", // 23
 ];
 
@@ -103,20 +154,40 @@ function replaceAt(row: string, index: number, text: string): string {
   return row.slice(0, index) + text + row.slice(index + text.length);
 }
 
-function buildFrame(spec: FrameSpec): string[] {
-  const rows = [...BODY];
+/**
+ * One creature: the art, and the palette key its body is painted in.
+ *
+ * The expressions are written with `g` — the dryad's green — standing for
+ * "whatever this creature is made of", because an eye is a hole in a face and
+ * the corners of that hole have to be the face's own colour. Drawing a second
+ * creature is then a body and one letter, not a second set of five faces.
+ */
+interface Creature {
+  body: string[];
+  fill: string;
+}
+
+const CREATURES: Record<SpriteKind, Creature> = {
+  dryad: { body: DRYAD_BODY, fill: "g" },
+  assistant: { body: ASSISTANT_BODY, fill: "b" },
+};
+
+function buildFrame(creature: Creature, spec: FrameSpec): string[] {
+  const rows = [...creature.body];
+  const paint = (art: string) => art.replaceAll("g", creature.fill);
   const eye = EYES[spec.eyes];
   const mouth = MOUTHS[spec.mouth];
 
   EYE_ROWS.forEach((rowIndex, i) => {
     let row = rows[rowIndex] as string;
-    row = row.replace("EEE", (eye?.[i] ?? "kkk") as string);
-    row = row.replace("FFF", (eye?.[i] ?? "kkk") as string);
+    const pattern = paint((eye?.[i] ?? "kkk") as string);
+    row = row.replace("EEE", pattern);
+    row = row.replace("FFF", pattern);
     rows[rowIndex] = row;
   });
 
   const mouthRow = rows[MOUTH_ROW] as string;
-  rows[MOUTH_ROW] = mouthRow.replace("MM", mouth ?? "kk");
+  rows[MOUTH_ROW] = mouthRow.replace("MM", paint(mouth ?? "kk"));
 
   for (const [r, c, key] of spec.extras ?? []) {
     const row = rows[r];
@@ -131,54 +202,72 @@ function buildFrame(spec: FrameSpec): string[] {
   return rows;
 }
 
-export const SPRITE_FRAMES: Record<SpriteState, string[][]> = {
-  // Resting: a slow breath, then a blink.
-  idle: [
-    buildFrame({ eyes: "open", mouth: "smile" }),
-    buildFrame({ eyes: "open", mouth: "smile", bob: true }),
-    buildFrame({ eyes: "blink", mouth: "smile", bob: true }),
-  ],
-  // Working: heads-down, with a firefly circling.
-  working: [
-    buildFrame({ eyes: "focused", mouth: "small", extras: [[5, 19, "a"]] }),
-    buildFrame({ eyes: "focused", mouth: "flat", bob: true, extras: [[8, 21, "a"]] }),
-    buildFrame({ eyes: "focused", mouth: "small", extras: [[12, 22, "a"]] }),
-    buildFrame({ eyes: "focused", mouth: "flat", bob: true, extras: [[8, 2, "a"]] }),
-  ],
-  // Finished: eyes closed happily, sparkles.
-  success: [
-    buildFrame({
-      eyes: "happy",
-      mouth: "open",
-      extras: [
-        [3, 3, "y"],
-        [6, 20, "y"],
-        [10, 1, "y"],
-      ],
-    }),
-    buildFrame({
-      eyes: "happy",
-      mouth: "open",
-      bob: true,
-      extras: [
-        [2, 19, "y"],
-        [7, 2, "y"],
-        [11, 22, "y"],
-      ],
-    }),
-  ],
-  // Waiting on you: attentive rather than flustered, and the mark is the
-  // firefly's amber — the colour this app uses for "something wants you".
-  blocked: [
-    buildFrame({ eyes: "open", mouth: "small", extras: [[6, 20, "a"]] }),
-    buildFrame({ eyes: "open", mouth: "small", bob: true, extras: [[5, 21, "a"]] }),
-  ],
-  // Trouble: wide eyes and a fluster mark.
-  error: [
-    buildFrame({ eyes: "wide", mouth: "open", extras: [[6, 20, "r"]] }),
-    buildFrame({ eyes: "wide", mouth: "open", bob: true, extras: [[5, 21, "r"]] }),
-  ],
+/**
+ * Every state's frames, for one creature. The expressions are the same for
+ * both: a wisp that celebrated differently from a dryad would be a second
+ * vocabulary to learn for no gain.
+ */
+function buildSet(kind: SpriteKind): Record<SpriteState, string[][]> {
+  const creature = CREATURES[kind];
+  const frame = (spec: FrameSpec) => buildFrame(creature, spec);
+
+  return {
+    // Resting: a slow breath, then a blink.
+    idle: [
+      frame({ eyes: "open", mouth: "smile" }),
+      frame({ eyes: "open", mouth: "smile", bob: true }),
+      frame({ eyes: "blink", mouth: "smile", bob: true }),
+    ],
+    // Working: heads-down, with a firefly circling.
+    working: [
+      frame({ eyes: "focused", mouth: "small", extras: [[5, 19, "a"]] }),
+      frame({ eyes: "focused", mouth: "flat", bob: true, extras: [[8, 21, "a"]] }),
+      frame({ eyes: "focused", mouth: "small", extras: [[12, 22, "a"]] }),
+      frame({ eyes: "focused", mouth: "flat", bob: true, extras: [[8, 2, "a"]] }),
+    ],
+    // Finished: eyes closed happily, sparkles.
+    success: [
+      frame({
+        eyes: "happy",
+        mouth: "open",
+        extras: [
+          [3, 3, "y"],
+          [6, 20, "y"],
+          [10, 1, "y"],
+        ],
+      }),
+      frame({
+        eyes: "happy",
+        mouth: "open",
+        bob: true,
+        extras: [
+          [2, 19, "y"],
+          [7, 2, "y"],
+          [11, 22, "y"],
+        ],
+      }),
+    ],
+    // Waiting on you: attentive rather than flustered, and the mark is the
+    // firefly's amber — the colour this app uses for "something wants you".
+    blocked: [
+      frame({ eyes: "open", mouth: "small", extras: [[6, 20, "a"]] }),
+      frame({ eyes: "open", mouth: "small", bob: true, extras: [[5, 21, "a"]] }),
+    ],
+    // Trouble: wide eyes and a fluster mark.
+    error: [
+      frame({ eyes: "wide", mouth: "open", extras: [[6, 20, "r"]] }),
+      frame({ eyes: "wide", mouth: "open", bob: true, extras: [[5, 21, "r"]] }),
+    ],
+  };
+}
+
+export const FRAMES: Record<SpriteKind, Record<SpriteState, string[][]>> = {
+  dryad: buildSet("dryad"),
+  assistant: buildSet("assistant"),
 };
+
+/** The dryad's frames, which is what everything meant before there were two. */
+export const SPRITE_FRAMES = FRAMES.dryad;
 
 /** Frame duration per state, ms. Working types fast; idling breathes slow. */
 export const SPRITE_SPEED: Record<SpriteState, number> = {

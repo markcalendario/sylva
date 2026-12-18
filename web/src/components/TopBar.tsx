@@ -4,6 +4,7 @@ import {
   Flower2,
   Layers,
   LayoutGrid,
+  Menu,
   Settings,
   Trees,
   Wrench,
@@ -12,6 +13,7 @@ import { circleMembers, GROVE_ID } from "sylva-shared";
 import { api } from "../lib/api";
 
 import { useHasForest, useWords } from "../lib/theme";
+import { useNarrow } from "../lib/viewport";
 import type { Words } from "../lib/words";
 import { useSylva, type View } from "../state/store";
 import { AudioControls } from "./AudioControls";
@@ -81,6 +83,7 @@ function destinations(words: Words, hasForest: boolean): Destination[] {
 export function TopBar({ onHelp }: { onHelp: () => void }) {
   const words = useWords();
   const hasForest = useHasForest();
+  const narrow = useNarrow();
   const connection = useSylva((s) => s.connection);
   const view = useSylva((s) => s.view);
   const paneWorktreeId = useSylva((s) => s.pane.worktreeId);
@@ -136,14 +139,26 @@ export function TopBar({ onHelp }: { onHelp: () => void }) {
     <header className="topbar">
       {/* The wordmark goes home. Credits live at the bottom of the window,
           where a signature belongs. */}
-      <button
-        className="brand"
-        onClick={goHome}
-        data-tip={`Back to the ${words.workspace.toLowerCase()}`}
-      >
-        <BrandMark size={19} />
-        <span className="brand-word">sylva</span>
-      </button>
+      {/* On a phone the sidebar has no rail to reopen it from, so this corner
+          opens the drawer instead. Home is still the grid icon. */}
+      {narrow ? (
+        <button
+          className="brand"
+          onClick={() => store.toggleSidebar()}
+          aria-label={`Show the ${words.workspace.toLowerCase()}`}
+        >
+          <Menu size={19} />
+        </button>
+      ) : (
+        <button
+          className="brand"
+          onClick={goHome}
+          data-tip={`Back to the ${words.workspace.toLowerCase()}`}
+        >
+          <BrandMark size={19} />
+          <span className="brand-word">sylva</span>
+        </button>
+      )}
 
       {where && (
         <nav className="crumbs" aria-label="Where you are">

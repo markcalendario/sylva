@@ -258,8 +258,9 @@ function sections(words: Words): Section[] {
           q: "Can I switch tabs from the keyboard?",
           a: (
             <>
-              Yes — <strong>Option + Tab</strong> on a Mac steps through Agent, Files, Git and
-              Terminal, and round from Terminal back to Agent. Hold shift to walk the other way. It
+              Yes — <strong>Option + Tab</strong> on a Mac steps through Agent, Files, Git,
+              Terminal and Assistants, and round from the last one back to Agent. Hold shift to walk
+              the other way. It
               works from inside the prompt box and from inside a terminal, where the keystroke is
               taken before the shell can see it. On Windows the same chord is{" "}
               <strong>Alt + `</strong>: Windows keeps both Alt+Tab and Win+Tab for itself, so a

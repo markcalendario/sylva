@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBranches, parseDiff, parseStatusV2, parseWorktreeList } from "../src/lib/parse.js";
+import { parseBranches, parseDiff, parseRemoteBranches, parseStatusV2, parseWorktreeList } from "../src/lib/parse.js";
 
 describe("parseWorktreeList", () => {
   it("parses main and linked worktrees", () => {
@@ -123,6 +123,23 @@ describe("parseBranches", () => {
     expect(branches).toEqual([
       { name: "main", isCurrent: true, checkedOutAt: "/repo", worktreeId: "w1" },
       { name: "feat", isCurrent: false, checkedOutAt: null, worktreeId: null },
+    ]);
+  });
+});
+
+describe("parseRemoteBranches", () => {
+  it("lists remote-only branches, skipping HEAD and local copies", () => {
+    const out = [
+      "refs/remotes/origin/HEAD",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/feature/login",
+      "refs/remotes/upstream/feature/login",
+      "refs/remotes/team/a/fix",
+    ].join("\n");
+    const branches = parseRemoteBranches(out, ["origin", "upstream", "team/a"], new Set(["main"]));
+    expect(branches).toEqual([
+      { name: "feature/login", isCurrent: false, checkedOutAt: null, worktreeId: null, remote: "origin" },
+      { name: "fix", isCurrent: false, checkedOutAt: null, worktreeId: null, remote: "team/a" },
     ]);
   });
 });

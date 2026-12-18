@@ -69,7 +69,10 @@ export function parseStatusV2(output: string, worktreeId: string): WorktreeStatu
   };
 
   for (const line of output.split("\n")) {
-    if (line.startsWith("# branch.head ")) {
+    if (line.startsWith("# branch.oid ")) {
+      const oid = line.slice("# branch.oid ".length);
+      status.head = oid === "(initial)" ? null : oid;
+    } else if (line.startsWith("# branch.head ")) {
       const name = line.slice("# branch.head ".length);
       status.branch = name === "(detached)" ? null : name;
     } else if (line.startsWith("# branch.upstream ")) {
@@ -243,6 +246,35 @@ export function parseBranches(
       checkedOutAt: wt?.path ?? null,
       worktreeId: wt?.id ?? null,
     });
+  }
+  return branches;
+}
+
+/**
+ * Branches that live only on a remote, from `git for-each-ref --format=%(refname)
+ * refs/remotes`. Matched against the known remote names rather than split on
+ * the first slash, because both a remote and a branch may contain slashes.
+ * Anything already present locally is left out — the local copy is the one
+ * you'd check out.
+ */
+export function parseRemoteBranches(
+  output: string,
+  remotes: string[],
+  localNames: Set<string>,
+): BranchInfo[] {
+  // Longest first, so `origin/team` wins over `origin` when both exist.
+  const known = [...remotes].sort((a, b) => b.length - a.length);
+  const seen = new Set<string>();
+  const branches: BranchInfo[] = [];
+  for (const raw of output.split("\n")) {
+    const ref = raw.trim().replace(/^refs\/remotes\//, "");
+    if (!ref) continue;
+    const remote = known.find((r) => ref.startsWith(`${r}/`));
+    if (!remote) continue;
+    const name = ref.slice(remote.length + 1);
+    if (!name || name === "HEAD" || localNames.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    branches.push({ name, isCurrent: false, checkedOutAt: null, worktreeId: null, remote });
   }
   return branches;
 }

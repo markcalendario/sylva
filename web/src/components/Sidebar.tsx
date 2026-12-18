@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -10,12 +10,23 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { circleMembers, type Repo, type Worktree } from "sylva-shared";
+import {
+  circleMembers,
+  type Assistant,
+  type Repo,
+  type Worktree,
+} from "sylva-shared";
 import { api } from "../lib/api";
 import { hasPrefix, worktreeLabel } from "../lib/branch";
 import { confirm } from "../lib/confirm";
 import { useWords } from "../lib/theme";
-import { useInvalidate, useRepos, useWorktrees } from "../lib/queries";
+import { useNarrow } from "../lib/viewport";
+import {
+  useAssistants,
+  useInvalidate,
+  useRepos,
+  useWorktrees,
+} from "../lib/queries";
 import {
   SIDEBAR_DEFAULT,
   SIDEBAR_MAX,
@@ -25,6 +36,7 @@ import {
   useSylva,
 } from "../state/store";
 import { Sprite } from "../sprites/Sprite";
+import { NewAssistantDialog } from "./dialogs/NewAssistantDialog";
 import { NewWorktreeDialog } from "./dialogs/NewWorktreeDialog";
 import { RegisterRepoDialog } from "./dialogs/RegisterRepoDialog";
 import { RemoveWorktreeDialog } from "./dialogs/RemoveWorktreeDialog";
@@ -106,12 +118,15 @@ function useReorder(repoId: string, ids: string[]) {
 function WorktreeRow({
   worktree,
   onRemove,
+  onAddAssistant,
   collapsed = false,
   repoName,
   drag,
 }: {
   worktree: Worktree;
   onRemove: (worktree: Worktree) => void;
+  /** Make a second agent in this worktree. Absent in the collapsed rail. */
+  onAddAssistant?: (worktree: Worktree) => void;
   /** Just the dryad, in the narrow rail. */
   collapsed?: boolean;
   repoName?: string;
@@ -127,7 +142,10 @@ function WorktreeRow({
     if (s.view !== "workspace") return false;
     const held = s.pane.worktreeId;
     if (!held) return false;
-    return held === worktree.id || (circleMembers(held)?.includes(worktree.id) ?? false);
+    return (
+      held === worktree.id ||
+      (circleMembers(held)?.includes(worktree.id) ?? false)
+    );
   });
   const spriteState = useSylva((s) => spriteStateFor(s, worktree.id));
   const unseen = useSylva((s) => s.unseenActivity[worktree.id] ?? false);
@@ -149,7 +167,11 @@ function WorktreeRow({
   const selecting = selection !== null;
   const picked = selection?.includes(worktree.id) ?? false;
 
-  const activate = (e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+  const activate = (e: {
+    shiftKey: boolean;
+    metaKey: boolean;
+    ctrlKey: boolean;
+  }) => {
     const store = useSylva.getState();
     const wantsSet = e.shiftKey || e.metaKey || e.ctrlKey;
     // Once picking, a plain click keeps picking — you are mid-gesture, and
@@ -205,7 +227,10 @@ function WorktreeRow({
         }
       >
         {selecting ? (
-          <span className={`wt-check ${picked ? "wt-check-on" : ""}`} aria-hidden>
+          <span
+            className={`wt-check ${picked ? "wt-check-on" : ""}`}
+            aria-hidden
+          >
             {picked ? <Check size={12} strokeWidth={3} /> : null}
           </span>
         ) : (
@@ -215,7 +240,10 @@ function WorktreeRow({
           <span className="wt-name">
             {label}
             {worktree.isMain && (
-              <span className="wt-main-tag" data-tip="The repository's original checkout">
+              <span
+                className="wt-main-tag"
+                data-tip="The repository's original checkout"
+              >
                 main
               </span>
             )}
@@ -229,14 +257,30 @@ function WorktreeRow({
       </button>
       <span className="wt-meta">
         {unseen && !open && (
-          <span className="unseen-dot" data-tip="New agent activity you haven't looked at" />
+          <span
+            className="unseen-dot"
+            data-tip="New agent activity you haven't looked at"
+          />
         )}
         {dirtyCount > 0 && (
-          <span className="dirty-count" data-tip="Files changed but not committed">
+          <span
+            className="dirty-count"
+            data-tip="Files changed but not committed"
+          >
             {dirtyCount}
           </span>
         )}
       </span>
+      {onAddAssistant && (
+        <button
+          className="ghost wt-add-assistant"
+          data-tip="Another agent in this worktree, with a conversation of its own"
+          aria-label={`New assistant in ${label}`}
+          onClick={() => onAddAssistant(worktree)}
+        >
+          <Plus size={13} />
+        </button>
+      )}
       {!worktree.isMain && (
         <button
           className="ghost wt-remove"
@@ -251,11 +295,130 @@ function WorktreeRow({
   );
 }
 
-function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolean }) {
+/**
+ * One assistant, under the worktree it works in.
+ *
+ * Indented rather than listed beside the worktrees, because that indent is the
+ * whole fact about it: it is not a tree of its own, it is a second agent inside
+ * one. Its creature is a wisp rather than a dryad, so a glance down the sidebar
+ * tells you which rows are worktrees without reading a word of it.
+ */
+function AssistantRow({
+  assistant,
+  collapsed = false,
+  label,
+}: {
+  assistant: Assistant;
+  collapsed?: boolean;
+  /** What its worktree is called, for the tooltips that need to place it. */
+  label: string;
+}) {
+  const words = useWords();
+  const invalidate = useInvalidate();
+  const spriteState = useSylva((s) => spriteStateFor(s, assistant.id));
+  const unseen = useSylva((s) => s.unseenActivity[assistant.id] ?? false);
+  // Open means: this worktree is in the pane, on its Assistants tab, reading
+  // this one. Anything less would light a row you cannot actually see.
+  const open = useSylva(
+    (s) =>
+      s.view === "workspace" &&
+      s.pane.worktreeId === assistant.worktreeId &&
+      s.pane.tab === "assistants" &&
+      s.activeAssistant[assistant.worktreeId] === assistant.id,
+  );
+
+  const activate = () =>
+    useSylva.getState().openAssistant(assistant.worktreeId, assistant.id);
+
+  const remove = () => {
+    void confirm({
+      title: `Remove ${assistant.name}?`,
+      body: `The conversation goes with it — transcript, cost and all. The worktree, its files and its own ${words.agent} are untouched.`,
+      confirmLabel: "Remove it",
+      tone: "danger",
+    }).then((ok) => {
+      if (!ok) return;
+      void api
+        .removeAssistant(assistant.id)
+        .then(() => {
+          useSylva.getState().forgetSession(assistant.id);
+          invalidate.assistants();
+        })
+        .catch(() => {});
+    });
+  };
+
+  if (collapsed) {
+    return (
+      <button
+        className={`rail-tree rail-assistant ${open ? "focused" : ""}`}
+        onClick={activate}
+        data-tip={`${assistant.name} · an assistant in ${label}`}
+      >
+        <Sprite
+          kind="assistant"
+          state={spriteState}
+          scale={1}
+          title={assistant.name}
+        />
+        {unseen && !open && <span className="rail-dot" />}
+      </button>
+    );
+  }
+
+  return (
+    <div className={`wt-row assistant-row ${open ? "focused" : ""}`}>
+      <button
+        className="wt-open"
+        onClick={activate}
+        data-tip={`${assistant.name} · a second ${words.agent} in ${label}, with its own conversation`}
+      >
+        <Sprite
+          kind="assistant"
+          state={spriteState}
+          scale={1}
+          title={assistant.name}
+        />
+        <span className="wt-text">
+          <span className="wt-name">{assistant.name}</span>
+        </span>
+      </button>
+      <span className="wt-meta">
+        {unseen && !open && (
+          <span
+            className="unseen-dot"
+            data-tip="New activity you haven't looked at"
+          />
+        )}
+      </span>
+      <button
+        className="ghost wt-remove"
+        onClick={remove}
+        aria-label={`Remove assistant ${assistant.name}`}
+        data-tip="Remove it, and its conversation with it"
+      >
+        <X size={13} />
+      </button>
+    </div>
+  );
+}
+
+function RepoGroup({
+  repo,
+  collapsed = false,
+}: {
+  repo: Repo;
+  collapsed?: boolean;
+}) {
   const [expanded, setExpanded] = useState(true);
   const [showNewWorktree, setShowNewWorktree] = useState(false);
   const [removing, setRemoving] = useState<Worktree | null>(null);
+  /** The worktree an assistant is being made in, or null when none is. */
+  const [addingTo, setAddingTo] = useState<Worktree | null>(null);
   const worktrees = useWorktrees(repo.id);
+  // One request for the repository, not one per worktree: the rows are drawn
+  // together, so they may as well be answered together.
+  const assistants = useAssistants(repo.id);
   const invalidate = useInvalidate();
 
   // The only place worktrees are listed, so the only place that can say which
@@ -265,13 +428,30 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
     if (listed) useSylva.getState().indexWorktrees(repo, listed);
   }, [listed, repo.id, repo.name]);
 
+  // The same service for the assistants: this is the only place they are all
+  // listed, so it is the only place that can say where each of them lives.
+  const listedAssistants = assistants.data;
+  useEffect(() => {
+    if (listedAssistants) useSylva.getState().indexAssistants(listedAssistants);
+  }, [listedAssistants]);
+
   /* git lists worktrees in the order it made them; you arranged them. */
   const order = useSylva((st) => st.worktreeOrder[repo.id]);
-  const trees = useMemo(() => orderWorktrees(listed ?? [], order ?? []), [listed, order]);
+  const trees = useMemo(
+    () => orderWorktrees(listed ?? [], order ?? []),
+    [listed, order],
+  );
   const dragFor = useReorder(
     repo.id,
     trees.map((wt) => wt.id),
   );
+
+  /** Each worktree's assistants, in the order they were made. */
+  const byWorktree = useMemo(() => {
+    const out: Record<string, Assistant[]> = {};
+    for (const a of assistants.data ?? []) (out[a.worktreeId] ??= []).push(a);
+    return out;
+  }, [assistants.data]);
 
   const count = listed?.length ?? 0;
   /** Worktrees in this repo with something uncommitted, for the header. */
@@ -279,7 +459,9 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
     (s) =>
       (listed ?? []).filter((wt) => {
         const st = s.statuses[wt.id];
-        return st ? st.staged.length + st.unstaged.length + st.untracked.length > 0 : false;
+        return st
+          ? st.staged.length + st.unstaged.length + st.untracked.length > 0
+          : false;
       }).length,
   );
 
@@ -288,13 +470,22 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
     return (
       <div className="rail-group" data-tip={repo.name}>
         {trees.map((wt) => (
-          <WorktreeRow
-            key={wt.id}
-            worktree={wt}
-            onRemove={() => {}}
-            collapsed
-            repoName={repo.name}
-          />
+          <Fragment key={wt.id}>
+            <WorktreeRow
+              worktree={wt}
+              onRemove={() => {}}
+              collapsed
+              repoName={repo.name}
+            />
+            {(byWorktree[wt.id] ?? []).map((a) => (
+              <AssistantRow
+                key={a.id}
+                assistant={a}
+                collapsed
+                label={worktreeLabel(wt.branch, wt.head.slice(0, 7))}
+              />
+            ))}
+          </Fragment>
         ))}
       </div>
     );
@@ -307,13 +498,23 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
           className="repo-toggle"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          data-tip={expanded ? "Hide this repo's worktrees" : "Show this repo's worktrees"}
+          data-tip={
+            expanded
+              ? "Hide this repo's worktrees"
+              : "Show this repo's worktrees"
+          }
         >
-          <ChevronRight size={11} className={`chevron ${expanded ? "open" : ""}`} />
+          <ChevronRight
+            size={11}
+            className={`chevron ${expanded ? "open" : ""}`}
+          />
           <FolderGit2 size={11} className="repo-icon" />
           <span className="repo-name">{repo.name}</span>
           {!repo.available && (
-            <span className="repo-missing" data-tip="Sylva can't find this repository on disk">
+            <span
+              className="repo-missing"
+              data-tip="Sylva can't find this repository on disk"
+            >
               missing
             </span>
           )}
@@ -331,8 +532,10 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
             </span>
           )}
         </button>
-        {repo.available && (
-          <div className="repo-actions">
+        {/* Forgetting stays offered for a missing repo: it is the only way to
+            clear one whose folder was moved or deleted. */}
+        <div className="repo-actions">
+          {repo.available && (
             <button
               className="ghost"
               data-tip="Grow a new worktree in this repository"
@@ -340,34 +543,51 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
             >
               <Plus size={14} />
             </button>
-            <button
-              className="ghost"
-              data-tip="Forget this repo — the folder on disk is untouched"
-              onClick={() => {
-                void confirm({
-                  title: `Forget ${repo.name}?`,
-                  body: "Sylva stops tracking this repository. The folder on disk, its branches and its worktrees are all left exactly as they are.",
-                  confirmLabel: "Forget it",
-                  tone: "danger",
-                }).then((ok) => {
-                  if (ok) void api.removeRepo(repo.id).then(() => invalidate.repos());
-                });
-              }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        )}
+          )}
+          <button
+            className="ghost"
+            data-tip="Forget this repo — the folder on disk is untouched"
+            onClick={() => {
+              void confirm({
+                title: `Forget ${repo.name}?`,
+                body: "Sylva stops tracking this repository. The folder on disk, its branches and its worktrees are all left exactly as they are.",
+                confirmLabel: "Forget it",
+                tone: "danger",
+              }).then((ok) => {
+                if (ok)
+                  void api.removeRepo(repo.id).then(() => invalidate.repos());
+              });
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
       </div>
       {expanded && repo.available && (
         <div className="wt-list">
           {trees.map((wt) => (
-            <WorktreeRow key={wt.id} worktree={wt} onRemove={setRemoving} drag={dragFor(wt.id)} />
+            <Fragment key={wt.id}>
+              <WorktreeRow
+                worktree={wt}
+                onRemove={setRemoving}
+                onAddAssistant={setAddingTo}
+                drag={dragFor(wt.id)}
+              />
+              {(byWorktree[wt.id] ?? []).map((a) => (
+                <AssistantRow
+                  key={a.id}
+                  assistant={a}
+                  label={worktreeLabel(wt.branch, wt.head.slice(0, 7))}
+                />
+              ))}
+            </Fragment>
           ))}
           {count === 0 && !worktrees.isLoading && (
             <div className="side-note side-note-empty">No worktrees yet.</div>
           )}
-          {worktrees.isError && <div className="side-note">Couldn't list worktrees</div>}
+          {worktrees.isError && (
+            <div className="side-note">Couldn't list worktrees</div>
+          )}
         </div>
       )}
       <NewWorktreeDialog
@@ -378,6 +598,20 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
           invalidate.worktrees(repo.id);
         }}
       />
+      {addingTo && (
+        <NewAssistantDialog
+          key={addingTo.id}
+          worktreeId={addingTo.id}
+          branch={addingTo.branch}
+          open
+          onClose={() => setAddingTo(null)}
+          onCreated={(assistant) =>
+            useSylva
+              .getState()
+              .openAssistant(assistant.worktreeId, assistant.id)
+          }
+        />
+      )}
       {removing && (
         <RemoveWorktreeDialog
           key={removing.id}
@@ -390,11 +624,19 @@ function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolea
 }
 
 /** One shared dryad in the sidebar: which trees it tends, and a way back in. */
-function CircleRow({ id, collapsed = false }: { id: string; collapsed?: boolean }) {
+function CircleRow({
+  id,
+  collapsed = false,
+}: {
+  id: string;
+  collapsed?: boolean;
+}) {
   const words = useWords();
   const members = circleMembers(id) ?? [];
   const index = useSylva((s) => s.worktreeIndex);
-  const open = useSylva((s) => s.view === "workspace" && s.pane.worktreeId === id);
+  const open = useSylva(
+    (s) => s.view === "workspace" && s.pane.worktreeId === id,
+  );
   const spriteState = useSylva((s) => spriteStateFor(s, id));
   const unseen = useSylva((s) => s.unseenActivity[id] ?? false);
 
@@ -428,9 +670,15 @@ function CircleRow({ id, collapsed = false }: { id: string; collapsed?: boolean 
       </button>
       <span className="wt-meta">
         {unseen && !open && (
-          <span className="unseen-dot" data-tip="New agent activity you haven't looked at" />
+          <span
+            className="unseen-dot"
+            data-tip="New agent activity you haven't looked at"
+          />
         )}
-        <span className="circle-count" data-tip={`Worktrees this ${words.agent} tends`}>
+        <span
+          className="circle-count"
+          data-tip={`Worktrees this ${words.agent} tends`}
+        >
           {members.length}
         </span>
       </span>
@@ -454,7 +702,10 @@ function SharedGroup({ collapsed = false }: { collapsed?: boolean }) {
 
   if (collapsed) {
     return (
-      <div className="rail-group rail-group-shared" data-tip={`Shared ${words.agents}`}>
+      <div
+        className="rail-group rail-group-shared"
+        data-tip={`Shared ${words.agents}`}
+      >
         {circles.map((id) => (
           <CircleRow key={id} id={id} collapsed />
         ))}
@@ -468,7 +719,10 @@ function SharedGroup({ collapsed = false }: { collapsed?: boolean }) {
         <span className="repo-toggle repo-shared-head">
           <Users size={11} />
           <span className="repo-name">shared</span>
-          <span className="repo-count" data-tip={`${words.agents} tending more than one worktree`}>
+          <span
+            className="repo-count"
+            data-tip={`${words.agents} tending more than one worktree`}
+          >
             {circles.length}
           </span>
         </span>
@@ -611,9 +865,28 @@ export function Sidebar() {
    */
   const away = useSylva((s) => s.view !== "workspace");
 
+  /**
+   * On a phone the open sidebar is a drawer over the pane, not a column beside
+   * it. It gets out of the way once you've picked something — and starts out of
+   * the way, since the first thing a phone should show is the work.
+   */
+  const narrow = useNarrow();
+  const paneId = useSylva((s) => s.pane.worktreeId);
+  const view = useSylva((s) => s.view);
+  useEffect(() => {
+    const store = useSylva.getState();
+    if (narrow && !store.sidebarCollapsed) store.toggleSidebar();
+  }, [narrow, paneId, view]);
+
+  // A phone opens the drawer from the menu button in the header; a rail of
+  // icons down the side would cost the pane width it can't spare.
+  if (collapsed && narrow) return null;
+
   if (collapsed) {
     return (
-      <aside className={`sidebar sidebar-collapsed ${away ? "sidebar-away" : ""}`}>
+      <aside
+        className={`sidebar sidebar-collapsed ${away ? "sidebar-away" : ""}`}
+      >
         <button
           className="sidebar-toggle"
           onClick={() => useSylva.getState().toggleSidebar()}
@@ -633,61 +906,78 @@ export function Sidebar() {
   }
 
   return (
-    <aside className={`sidebar ${away ? "sidebar-away" : ""}`} style={{ width }}>
-      <div className="sidebar-head">
-        <span className="sidebar-label" data-tip="Every repository you've registered with Sylva">
-          {words.workspace.toLowerCase()}
-        </span>
-        <button
-          className="sidebar-toggle"
+    <>
+      {narrow && (
+        <div
+          className="sidebar-scrim"
           onClick={() => useSylva.getState().toggleSidebar()}
-          aria-label="Hide the sidebar"
-          data-tip={`Hide the ${words.workspace.toLowerCase()} and give the space to your work`}
-        >
-          <PanelLeftClose size={15} />
-        </button>
-      </div>
-      <div className="sidebar-scroll">
-        <SharedGroup />
-        {repos.data?.map((r) => (
-          <RepoGroup key={r.id} repo={r} />
-        ))}
-        {repos.data?.length === 0 && (
-          <div className="side-note">No repositories yet — plant one below.</div>
-        )}
-      </div>
-      <div className="sidebar-foot">
-        <SelectionBar />
-        <button
-          className="btn-primary"
-          onClick={() => setShowNewWorktree(true)}
-          data-tip="Check out a branch in its own folder and open it"
-        >
-          <Sparkles size={13} /> New worktree
-        </button>
-        <button
-          className="btn-quiet"
-          onClick={() => setShowRegister(true)}
-          data-tip="Add a git repository from this machine to Sylva"
-        >
-          <FolderGit2 size={13} /> Add repository
-        </button>
-      </div>
-      <RegisterRepoDialog
-        open={showRegister}
-        onClose={() => {
-          setShowRegister(false);
-          invalidate.repos();
-        }}
-      />
-      <NewWorktreeDialog
-        open={showNewWorktree}
-        onClose={() => {
-          setShowNewWorktree(false);
-          invalidate.worktrees();
-        }}
-      />
-      <SidebarResizer />
-    </aside>
+          aria-hidden
+        />
+      )}
+      <aside
+        className={`sidebar ${narrow ? "sidebar-drawer" : ""} ${away ? "sidebar-away" : ""}`}
+        style={narrow ? undefined : { width }}
+      >
+        <div className="sidebar-head">
+          <span
+            className="sidebar-label"
+            data-tip="Every repository you've registered with Sylva"
+          >
+            {words.workspace.toLowerCase()}
+          </span>
+          <button
+            className="sidebar-toggle"
+            onClick={() => useSylva.getState().toggleSidebar()}
+            aria-label="Hide the sidebar"
+            data-tip={`Hide the ${words.workspace.toLowerCase()} and give the space to your work`}
+          >
+            <PanelLeftClose size={15} />
+          </button>
+        </div>
+        <div className="sidebar-scroll">
+          <SharedGroup />
+          {repos.data?.map((r) => (
+            <RepoGroup key={r.id} repo={r} />
+          ))}
+          {repos.data?.length === 0 && (
+            <div className="side-note">
+              No repositories yet — plant one below.
+            </div>
+          )}
+        </div>
+        <div className="sidebar-foot">
+          <SelectionBar />
+          <button
+            className="btn-primary"
+            onClick={() => setShowNewWorktree(true)}
+            data-tip="Check out a branch in its own folder and open it"
+          >
+            <Sparkles size={13} /> New worktree
+          </button>
+          <button
+            className="btn-quiet"
+            onClick={() => setShowRegister(true)}
+            data-tip="Add a git repository from this machine to Sylva"
+          >
+            <FolderGit2 size={13} /> Add repository
+          </button>
+        </div>
+        <RegisterRepoDialog
+          open={showRegister}
+          onClose={() => {
+            setShowRegister(false);
+            invalidate.repos();
+          }}
+        />
+        <NewWorktreeDialog
+          open={showNewWorktree}
+          onClose={() => {
+            setShowNewWorktree(false);
+            invalidate.worktrees();
+          }}
+        />
+        {!narrow && <SidebarResizer />}
+      </aside>
+    </>
   );
 }

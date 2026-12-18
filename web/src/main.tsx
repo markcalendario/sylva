@@ -12,8 +12,8 @@ import "@fontsource/inter/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "@fontsource/silkscreen/400.css";
-import App from "./App";
 import { initAudio } from "./lib/audio";
+import { loadSharedLayout } from "./lib/layout";
 import { initMotion } from "./lib/motion";
 import { initTextScale } from "./lib/textScale";
 import { initTheme } from "./lib/theme";
@@ -22,6 +22,11 @@ initTextScale();
 initMotion();
 initTheme();
 initAudio();
+
+// The store reads the layout once, as it is created, so the server's copy has
+// to be in place before the app (and with it the store) is loaded.
+await loadSharedLayout();
+const { default: App } = await import("./App");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -28,13 +28,15 @@ describe("building the branch", () => {
   it("prefixes with the kind", () => {
     expect(branchFor("feature", "Night Mode")).toBe("feature/night-mode");
     expect(branchFor("fix", "Prescription Settings")).toBe("fix/prescription-settings");
+    expect(branchFor("refactor", "Session targets")).toBe("refactor/session-targets");
     expect(branchFor("docs", "readme pass")).toBe("docs/readme-pass");
   });
 
   it("leaves a name that already carries a prefix alone", () => {
     expect(branchFor("feature", "chore/deps")).toBe("chore/deps");
-    // Newly true of fix/ as well, now that it is one of the four.
+    // True of every kind in the list, fix/ and refactor/ included.
     expect(branchFor("feature", "fix/login")).toBe("fix/login");
+    expect(branchFor("chore", "refactor/sessions")).toBe("refactor/sessions");
   });
 
   it("is empty when the name is", () => {

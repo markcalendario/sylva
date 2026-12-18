@@ -34,6 +34,14 @@ const commitManySchema = z.object({
   worktreeIds: z.array(z.string().min(1)).min(1).max(8),
   message: z.string(),
 });
+const logQuerySchema = z.object({
+  skip: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  all: z
+    .string()
+    .optional()
+    .transform((v) => v === "1" || v === "true"),
+});
 const pushSchema = z.object({ setUpstream: z.boolean().optional() }).default({});
 const diffQuerySchema = z.object({
   path: z.string().min(1),
@@ -125,6 +133,12 @@ export function registerGitRoutes(app: FastifyInstance, ctx: AppContext): void {
     return gitOps.branches(repoId);
   });
 
+  app.post("/api/repos/:repoId/fetch", async (req) => {
+    const { repoId } = req.params as { repoId: string };
+    await gitOps.fetch(repoId);
+    return { ok: true };
+  });
+
   app.post("/api/worktrees/:worktreeId/push", async (req) => {
     const { worktreeId } = req.params as { worktreeId: string };
     const body = pushSchema.parse(req.body ?? {});
@@ -143,6 +157,13 @@ export function registerGitRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get("/api/worktrees/:worktreeId/graph", async (req) => {
     const { worktreeId } = req.params as { worktreeId: string };
     return gitOps.graph(worktreeId);
+  });
+
+  /** Plain history, a page at a time — the History tab's log. */
+  app.get("/api/worktrees/:worktreeId/log", async (req) => {
+    const { worktreeId } = req.params as { worktreeId: string };
+    const { skip, limit, all } = logQuerySchema.parse(req.query);
+    return gitOps.commitLog(worktreeId, { skip, limit, all: all ?? false });
   });
 
   /** What one commit in the history actually changed. */

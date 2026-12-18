@@ -14,6 +14,21 @@ The system SHALL start a Claude Agent SDK session with its working directory set
 - **WHEN** the user attempts to start a session in a worktree that already has an active session
 - **THEN** the system rejects it and directs the user to the existing session
 
+### Requirement: Assistants — extra agents inside one worktree
+The system SHALL allow a worktree to hold named assistants: additional agent sessions whose working directory is that worktree's own directory, each with its own transcript, cost and settings. Assistants SHALL be persisted so they appear before they are ever prompted, SHALL be capped per worktree, SHALL carry a name that is unique within their worktree, and SHALL be removable — removing one takes its conversation with it. Removing a worktree or forgetting a repository SHALL take its assistants with it.
+
+#### Scenario: A second conversation in the same worktree
+- **WHEN** the user creates an assistant called `reviewer` in a worktree that already has an agent working
+- **THEN** a second session is available in that same directory, with its own transcript, and the worktree's own agent is unaffected
+
+#### Scenario: Listed under the worktree it belongs to
+- **WHEN** a worktree has assistants
+- **THEN** they appear indented beneath it in the sidebar and on that worktree's Assistants tab, each drawn as its own creature showing whether it is working, waiting on a permission, or resting
+
+#### Scenario: The worktree goes
+- **WHEN** a worktree is removed
+- **THEN** its assistants' sessions are stopped, their transcripts cleared, and their registrations removed with it
+
 ### Requirement: Stream agent output in real time
 The system SHALL stream the agent's assistant text, tool invocations (with tool name and key inputs such as file paths), tool results, and final result over the WebSocket as typed events, rendered incrementally in the UI.
 

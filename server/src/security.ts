@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// sylva.local is the Bonjour name the dev script publishes (scripts/mdns.mjs).
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "sylva.local"]);
 
 function isLocalOrigin(origin: string): boolean {
   try {

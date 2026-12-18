@@ -63,6 +63,8 @@ export interface StatusEntry {
 export interface WorktreeStatus {
   worktreeId: string;
   branch: string | null;
+  /** The commit HEAD points at; null in a repository with no commits yet. */
+  head?: string | null;
   upstream: string | null;
   ahead: number;
   behind: number;
@@ -112,6 +114,26 @@ export interface GraphCommit {
   committerEmail?: string;
   committerDate?: string;
   stats?: CommitStats;
+  /** Full shas of the parents, first parent first. Empty for a root commit. */
+  parents?: string[];
+  /** Branches and tags pointing at this commit. */
+  refs?: CommitRef[];
+}
+
+/**
+ * A name pointing at a commit. `head` is the branch HEAD is on (or HEAD itself,
+ * when detached); `branch` is any other local branch.
+ */
+export interface CommitRef {
+  name: string;
+  kind: "head" | "branch" | "remote" | "tag";
+}
+
+/** One page of plain `git log`, newest first, for the History tab's log. */
+export interface CommitLog {
+  commits: GraphCommit[];
+  /** True when there are older commits past this page. */
+  hasMore: boolean;
 }
 
 /**
@@ -427,6 +449,11 @@ export interface BranchInfo {
   /** Worktree path where this branch is checked out, if any. */
   checkedOutAt: string | null;
   worktreeId: string | null;
+  /**
+   * Set when the branch exists only on a remote (e.g. GitHub's `origin`), not
+   * yet on this machine. Checking it out creates a local branch that tracks it.
+   */
+  remote?: string;
 }
 
 // ---------- Agent sessions ----------
@@ -446,10 +473,10 @@ export interface ModelChoice {
 
 /** Offered in the settings dialog; null means "whatever Claude Code defaults to". */
 export const MODEL_CHOICES: ModelChoice[] = [
-  { id: "claude-opus-5", label: "Opus 5", note: "Best all-round coding agent" },
-  { id: "claude-fable-5", label: "Fable 5", note: "Most capable, highest cost" },
-  { id: "claude-sonnet-5", label: "Sonnet 5", note: "Near-Opus quality, cheaper" },
-  { id: "claude-haiku-4-5", label: "Haiku 4.5", note: "Fastest, for simple tasks" },
+  { id: "claude-opus-5-5", label: "Opus 5.5", note: "Best all-round coding agent" },
+  { id: "claude-fable-5-2", label: "Fable 5.2", note: "Most capable, highest cost" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5", note: "Near-Opus quality, cheaper" },
+  { id: "claude-haiku-5-5", label: "Haiku 5.5", note: "Fastest, for simple tasks" },
 ];
 
 /**
@@ -675,9 +702,42 @@ export function circleMembers(id: string): string[] | null {
   return members.length >= 2 ? members : null;
 }
 
+/**
+ * A second agent in a worktree someone already has one in.
+ *
+ * A worktree has one agent because a worktree is one job — but a job has more
+ * than one conversation in it: the one doing the work, and the one you ask
+ * "why is this test flaky" without derailing the first. An assistant is that
+ * second conversation. Same directory, same tools, its own transcript, its own
+ * cost, its own name.
+ *
+ * Unlike a circle, it cannot be derived from its id — a name is not a thing you
+ * can compute — so it is a record the server keeps, and the id is only a handle.
+ */
+export interface Assistant {
+  /** `assistant-<random>`, the session target id everything else keys by. */
+  id: string;
+  /** The worktree it works in. Its directory is that worktree's directory. */
+  worktreeId: string;
+  repoId: string;
+  /** What you called it. Shown in the sidebar and on its own row. */
+  name: string;
+  createdAt: string;
+}
+
+export const ASSISTANT_PREFIX = "assistant-";
+
+/** How many a single worktree may hold, so a mis-click can't make a hundred. */
+export const MAX_ASSISTANTS_PER_WORKTREE = 8;
+
+/** Whether an id names an assistant rather than a worktree, a circle or the grove. */
+export function isAssistantId(id: string): boolean {
+  return id.startsWith(ASSISTANT_PREFIX);
+}
+
 /** True for any id that names a session rather than a plain worktree. */
 export function isSharedTarget(id: string): boolean {
-  return id === GROVE_ID || circleMembers(id) !== null;
+  return id === GROVE_ID || isAssistantId(id) || circleMembers(id) !== null;
 }
 
 /**
@@ -1070,3 +1130,12 @@ export interface ApiError {
   error: string;
   detail?: string;
 }
+
+/**
+ * The parts of the workspace layout the server keeps, so every address and
+ * device shows the same workspace. Each is the name of a browser storage key
+ * without its `sylva.` prefix. Sizing, theme, text scale and sound are left
+ * out on purpose: those belong to the screen you're looking at.
+ */
+export const LAYOUT_KEYS = ["panes", "circles", "worktreeOrder", "tabsByWorktree", "activeAssistant"] as const;
+export type LayoutKey = (typeof LAYOUT_KEYS)[number];

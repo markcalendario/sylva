@@ -1,12 +1,23 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, FileCode2, Sparkles, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Columns2,
+  FileCode2,
+  Minus,
+  Plus,
+  Rows2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { api, ApiFailure } from "../lib/api";
 import { playCue } from "../lib/audio";
 import { useDiff, useInvalidate } from "../lib/queries";
 import { useWords } from "../lib/theme";
 import { useSylva, type DiffSelection } from "../state/store";
 import { CommitGraph } from "./CommitGraph";
-import { DiffView } from "./DiffView";
+import { CommitLog } from "./CommitLog";
+import { DiffView, type DiffLayout } from "./DiffView";
 import { splitPath } from "./FileGlyph";
 import { GitSection } from "./GitSection";
 import { OpenPullsButton } from "./OpenPullsButton";
@@ -21,6 +32,17 @@ import { OpenPullsButton } from "./OpenPullsButton";
  * that happens to land in two places, and typing the message twice is how the
  * two commits drift apart.
  */
+const LAYOUT_KEY = "sylva.diffLayout";
+
+/** Side by side unless you've said otherwise; remembered per browser. */
+function readLayout(): DiffLayout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "inline" ? "inline" : "split";
+  } catch {
+    return "split";
+  }
+}
+
 export function GitPanel({
   members,
   selection,
@@ -31,6 +53,19 @@ export function GitPanel({
   onSelect: (selection: DiffSelection | null) => void;
 }) {
   const [view, setView] = useState<"changes" | "history">("changes");
+  /** Plain log, or this branch against its base. */
+  const [history, setHistory] = useState<"log" | "compare">("log");
+  const [allBranches, setAllBranches] = useState(false);
+  const [layout, setLayoutState] = useState<DiffLayout>(readLayout);
+  const setLayout = (next: DiffLayout) => {
+    setLayoutState(next);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // Private mode or blocked storage: the choice just won't outlive the tab.
+    }
+  };
+  const invalidate = useInvalidate();
   const [feedback, setFeedback] = useState<string | null>(null);
   const shared = members.length > 1;
 
@@ -65,13 +100,53 @@ export function GitPanel({
             <button
               className={view === "history" ? "seg-on" : ""}
               onClick={() => setView("history")}
-              data-tip="Each branch against its base — ahead, behind, and where they met"
+              data-tip="Every commit, newest first — or this branch against its base"
             >
               History
             </button>
           </div>
 
-          {shared && <SharedToolbar members={members} onFeedback={setFeedback} />}
+          {view === "history" && (
+            <div className="git-history-bar">
+              <div
+                className="seg git-subseg"
+                role="group"
+                aria-label="History view"
+              >
+                <button
+                  className={history === "log" ? "seg-on" : ""}
+                  onClick={() => setHistory("log")}
+                  data-tip="Every commit, newest first"
+                >
+                  Log
+                </button>
+                <button
+                  className={history === "compare" ? "seg-on" : ""}
+                  onClick={() => setHistory("compare")}
+                  data-tip="This branch against its base — ahead, behind, and where they met"
+                >
+                  vs base
+                </button>
+              </div>
+              {history === "log" && (
+                <label
+                  className="git-history-all"
+                  data-tip="Include every local and remote branch and tag"
+                >
+                  <input
+                    type="checkbox"
+                    checked={allBranches}
+                    onChange={(e) => setAllBranches(e.target.checked)}
+                  />
+                  All branches
+                </label>
+              )}
+            </div>
+          )}
+
+          {shared && (
+            <SharedToolbar members={members} onFeedback={setFeedback} />
+          )}
         </div>
 
         <div className="git-scroll">
@@ -79,7 +154,20 @@ export function GitPanel({
             members.map((id) => (
               <div key={id} className="git-history-lane">
                 {shared && <WorktreeLabel worktreeId={id} />}
-                <CommitGraph worktreeId={id} selection={selection} onSelect={onSelect} />
+                {history === "log" ? (
+                  <CommitLog
+                    worktreeId={id}
+                    all={allBranches}
+                    selection={selection}
+                    onSelect={onSelect}
+                  />
+                ) : (
+                  <CommitGraph
+                    worktreeId={id}
+                    selection={selection}
+                    onSelect={onSelect}
+                  />
+                )}
               </div>
             ))}
 
@@ -101,7 +189,10 @@ export function GitPanel({
         )}
 
         {feedback && (
-          <div className="git-feedback" data-tip="Result of the last git command">
+          <div
+            className="git-feedback"
+            data-tip="Result of the last git command"
+          >
             {feedback}
           </div>
         )}
@@ -112,15 +203,22 @@ export function GitPanel({
           <>
             <div className="diff-title">
               {selectedPlace && shared && (
-                <span className="diff-worktree" data-tip="Worktree this file is in">
+                <span
+                  className="diff-worktree"
+                  data-tip="Worktree this file is in"
+                >
                   {selectedPlace.repoName}
                 </span>
               )}
               {/* The name is what you are reading; the directories only place
                   it, so they sit back and give up their end first. */}
               <code className="diff-path" data-tip="File you're looking at">
-                <span className="path-lead">{splitPath(selection.path).lead}</span>
-                <span className="path-tail">{splitPath(selection.path).tail}</span>
+                <span className="path-lead">
+                  {splitPath(selection.path).lead}
+                </span>
+                <span className="path-tail">
+                  {splitPath(selection.path).tail}
+                </span>
               </code>
               <span
                 className="diff-state"
@@ -138,6 +236,59 @@ export function GitPanel({
                     ? "staged"
                     : "unstaged"}
               </span>
+              {!selection.commit && (
+                <button
+                  className="git-icon"
+                  onClick={() => {
+                    const { worktreeId, path, staged } = selection;
+                    void (
+                      staged
+                        ? api.unstage(worktreeId, [path])
+                        : api.stage(worktreeId, [path])
+                    )
+                      .then(() => {
+                        // Follow the file to the side it moved to, so the diff
+                        // stays on screen rather than going blank.
+                        onSelect({ worktreeId, path, staged: !staged });
+                        invalidate.diffs();
+                        invalidate.statusNow(worktreeId);
+                      })
+                      .catch((e: unknown) =>
+                        setFeedback(
+                          e instanceof ApiFailure
+                            ? (e.detail ?? e.message)
+                            : String(e),
+                        ),
+                      );
+                  }}
+                  aria-label={
+                    selection.staged ? "Unstage this file" : "Stage this file"
+                  }
+                  data-tip={
+                    selection.staged ? "Unstage this file" : "Stage this file"
+                  }
+                >
+                  {selection.staged ? <Minus size={13} /> : <Plus size={13} />}
+                </button>
+              )}
+              <button
+                className="git-icon"
+                onClick={() =>
+                  setLayout(layout === "split" ? "inline" : "split")
+                }
+                aria-label={
+                  layout === "split" ? "Show inline" : "Show side by side"
+                }
+                data-tip={
+                  layout === "split" ? "Show inline" : "Show side by side"
+                }
+              >
+                {layout === "split" ? (
+                  <Rows2 size={13} />
+                ) : (
+                  <Columns2 size={13} />
+                )}
+              </button>
               {/* A patch read in isolation is often not enough; this is the
                   way from "what changed here" to the file it changed. */}
               <button
@@ -163,7 +314,7 @@ export function GitPanel({
               </button>
             </div>
             {diff.data ? (
-              <DiffView diff={diff.data} />
+              <DiffView diff={diff.data} layout={layout} />
             ) : (
               <div className="git-loading">
                 {diff.isError ? "Couldn't load diff." : "Loading diff…"}
@@ -184,7 +335,9 @@ function WorktreeLabel({ worktreeId }: { worktreeId: string }) {
   return (
     <div className="git-lane-label">
       <span className="git-section-repo">{place?.repoName ?? "worktree"}</span>
-      <code className="git-section-branch">{status?.branch ?? place?.branch ?? ""}</code>
+      <code className="git-section-branch">
+        {status?.branch ?? place?.branch ?? ""}
+      </code>
     </div>
   );
 }
@@ -214,7 +367,9 @@ function SharedToolbar({
       try {
         await fn(id);
       } catch (e) {
-        failures.push(e instanceof ApiFailure ? (e.detail ?? e.message) : String(e));
+        failures.push(
+          e instanceof ApiFailure ? (e.detail ?? e.message) : String(e),
+        );
       }
     }
     invalidate.diffs();
@@ -229,7 +384,10 @@ function SharedToolbar({
 
   return (
     <div className="git-toolbar">
-      <span className="git-toolbar-title" data-tip={`Every worktree this ${words.agent} tends`}>
+      <span
+        className="git-toolbar-title"
+        data-tip={`Every worktree this ${words.agent} tends`}
+      >
         all {members.length}
       </span>
       <div className="git-ops git-toolbar-actions">
@@ -249,7 +407,9 @@ function SharedToolbar({
         >
           <ArrowUp size={13} /> Push
         </button>
-        {members[0] && <OpenPullsButton className="git-op" worktreeId={members[0]} />}
+        {members[0] && (
+          <OpenPullsButton className="git-op" worktreeId={members[0]} />
+        )}
       </div>
     </div>
   );
@@ -278,7 +438,9 @@ function SharedCommit({
   const staged = members.filter((id) => (statuses[id]?.staged.length ?? 0) > 0);
   if (staged.length < 2) return null;
 
-  const names = staged.map((id) => statuses[id]?.branch ?? index[id]?.branch ?? id.slice(0, 7));
+  const names = staged.map(
+    (id) => statuses[id]?.branch ?? index[id]?.branch ?? id.slice(0, 7),
+  );
 
   const commit = async () => {
     setBusy(true);
@@ -295,7 +457,10 @@ function SharedCommit({
         // Name both halves. A partial result whose shape you can't see is worse
         // than an outright failure.
         const failedNames = failed
-          .map((r) => `${index[r.worktreeId]?.repoName ?? r.worktreeId}: ${r.error ?? "failed"}`)
+          .map(
+            (r) =>
+              `${index[r.worktreeId]?.repoName ?? r.worktreeId}: ${r.error ?? "failed"}`,
+          )
           .join("; ");
         onFeedback(
           `Committed in ${landed.length} of ${results.length}. Not committed — ${failedNames}`,

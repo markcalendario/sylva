@@ -12,6 +12,7 @@ import {
 import {
   circleMembers,
   GROVE_ID,
+  isAssistantId,
   type AgentAvailability,
   type AgentEvent,
   type PermissionAnswer,
@@ -132,6 +133,13 @@ interface SessionTarget {
   extraDirs: string[];
   /** Worktree ids to keep watched while this session lives. */
   watch: { worktreeId: string; path: string }[];
+  /**
+   * How to turn a path this session touched back into a worktree, when that is
+   * not the same thing as what it watches. An assistant watches nothing — its
+   * worktree is already watched by the agent that lives there — but a file it
+   * edits still belongs to that worktree and must open in it.
+   */
+  locate?: { worktreeId: string; path: string }[];
   /** Appended to the system prompt when the session needs explaining. */
   brief: string | null;
 }
@@ -142,6 +150,8 @@ interface ActiveSession {
   repoId: string;
   isGrove: boolean;
   watch: { worktreeId: string; path: string }[];
+  /** Where a path it touched lives, when that isn't what it watches. */
+  locate: { worktreeId: string; path: string }[];
   input: InputStream;
   q: Query | null;
   alwaysAllow: Set<string>;
@@ -572,6 +582,8 @@ export class SessionManager {
       };
     }
 
+    if (isAssistantId(targetId)) return this.resolveAssistant(targetId);
+
     const members = circleMembers(targetId);
     if (members) return this.resolveCircle(targetId, members);
 
@@ -585,6 +597,39 @@ export class SessionManager {
       extraDirs: [],
       watch: [{ worktreeId: targetId, path: worktree.path }],
       brief: null,
+    };
+  }
+
+  /**
+   * An extra agent inside a worktree that already has one.
+   *
+   * It is the *same directory* as that worktree's own agent — same files, same
+   * git, same tools — and a wholly separate conversation. The brief says so,
+   * because two agents editing one checkout is a thing worth knowing you are
+   * part of rather than discovering through a conflict.
+   *
+   * It watches nothing: the worktree is already watched on its own account, and
+   * a second claim on it would tear the first one down when this session ends.
+   * The watch entry it carries is the worktree's, not its own, so a file named
+   * in the transcript still opens in the tree it belongs to.
+   */
+  private async resolveAssistant(targetId: string): Promise<SessionTarget> {
+    const { assistant, repo, worktree } = await this.workspace.resolveAssistant(targetId);
+    return {
+      id: targetId,
+      cwd: worktree.path,
+      label: worktree.branch,
+      repoId: repo.id,
+      isGrove: false,
+      extraDirs: [],
+      watch: [],
+      locate: [{ worktreeId: worktree.id, path: worktree.path }],
+      brief: [
+        `You are "${assistant.name}", an assistant working in the ${repo.name} worktree at ${worktree.path}${
+          worktree.branch ? ` (branch ${worktree.branch})` : ""
+        }.`,
+        "This worktree has its own agent as well, with its own conversation, and it may be working in these same files at the same time. Read before you write, keep your changes to what was asked of you, and say what you changed.",
+      ].join("\n\n"),
     };
   }
 
@@ -674,6 +719,7 @@ export class SessionManager {
       repoId: target.repoId,
       isGrove: target.isGrove,
       watch: target.watch,
+      locate: target.locate ?? target.watch,
       input: new InputStream(),
       q: null,
       alwaysAllow: new Set(),
@@ -833,8 +879,8 @@ export class SessionManager {
             const file = label.filePath
               ? locateFile(
                   label.filePath,
-                  session.watch.length
-                    ? session.watch
+                  session.locate.length
+                    ? session.locate
                     : [{ worktreeId: session.info.worktreeId, path: session.worktreePath }],
                 )
               : null;
