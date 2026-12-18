@@ -14,30 +14,47 @@ const DANGER_AT = 90;
  * work is the weekly window running out, usually on a Thursday afternoon with
  * no warning, so that is the number the status strip carries instead.
  *
- * The five-hour window is real too, but it refills by dinner; it lives in the
- * tooltip, where it can be read by anyone who has just been cut off and wants
- * to know how long for.
+ * The five-hour window sits beside it. It refills by dinner, but it is the one
+ * that cuts you off mid-afternoon, so it earns a bar of its own. When and how
+ * each refills is in the tooltip.
  */
 export function UsageMeter() {
   const usage = usePlanUsage();
   const data = usage.data;
 
   // Nothing to say on an API key, a Bedrock login, or before the first read.
-  if (!data || !data.available || !data.sevenDay) return null;
+  if (!data || !data.available) return null;
 
-  const pct = data.sevenDay.utilization;
-  if (pct === null) return null;
-
-  const tone = pct >= DANGER_AT ? "danger" : pct >= WARN_AT ? "warn" : "calm";
-  const filled = Math.max(0, Math.min(100, pct));
+  const hours = data.fiveHour?.utilization ?? null;
+  const week = data.sevenDay?.utilization ?? null;
+  if (hours === null && week === null) return null;
 
   return (
-    <span className={`usage usage-${tone}`} data-tip={describe(data)} role="status">
+    <span className="usage" data-tip={describe(data)} role="status">
+      {hours !== null && <UsageWindowBar pct={hours} unit="5h" label="Past 5 hours" />}
+      {week !== null && <UsageWindowBar pct={week} unit="wk" label="This week" />}
+    </span>
+  );
+}
+
+/** One window: a bar, how much of it is spent, and which window it is. */
+function UsageWindowBar({ pct, unit, label }: { pct: number; unit: string; label: string }) {
+  const tone = pct >= DANGER_AT ? "danger" : pct >= WARN_AT ? "warn" : "calm";
+  const filled = Math.max(0, Math.min(100, pct));
+  return (
+    <span
+      className={`usage-window usage-${tone}`}
+      aria-label={`${label}: ${Math.round(pct)}% used`}
+    >
       <span className="usage-bar" aria-hidden>
         <span className="usage-fill" style={{ width: `${filled}%` }} />
       </span>
-      <span className="usage-pct tabular">{Math.round(pct)}%</span>
-      <span className="usage-unit">wk</span>
+      <span className="usage-pct tabular" aria-hidden>
+        {Math.round(pct)}%
+      </span>
+      <span className="usage-unit" aria-hidden>
+        {unit}
+      </span>
     </span>
   );
 }

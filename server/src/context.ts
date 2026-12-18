@@ -56,12 +56,14 @@ export async function createContext(baseDir?: string): Promise<AppContext> {
   // rather than starting its own.
   const usage = new UsageService();
   usage.borrowQuery = () => sessions.anyLiveQuery();
+  usage.env = () => store.agentEnv();
 
   // What `/` offers is a property of the directory, so this asks the session
   // that runs there — borrowing its process when a turn already has one up.
   const commands = new CommandsService(
     (targetId) => sessions.cwdFor(targetId),
     (targetId) => sessions.liveQueryFor(targetId),
+    () => store.agentEnv(),
   );
 
   return {

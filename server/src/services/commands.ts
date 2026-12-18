@@ -80,6 +80,8 @@ export class CommandsService {
      * nothing; the fallback below spawns.
      */
     private readonly borrowQuery: (targetId: string) => Query | null,
+    /** The environment a process stood up for the question runs with. */
+    private readonly env: () => Record<string, string | undefined>,
   ) {}
 
   async list(targetId: string): Promise<AgentCommand[]> {
@@ -114,7 +116,7 @@ export class CommandsService {
 
     const cwd = await this.cwdFor(targetId);
     const input = new SilentInput();
-    const q = query({ prompt: input, options: { cwd } });
+    const q = query({ prompt: input, options: { cwd, env: this.env() } });
     try {
       // The loop is what pumps the SDK's message handling; without something
       // draining it, the control response never gets delivered.

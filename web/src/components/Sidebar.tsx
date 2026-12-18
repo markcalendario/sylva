@@ -10,23 +10,13 @@ import {
   Users,
   X,
 } from "lucide-react";
-import {
-  circleMembers,
-  type Assistant,
-  type Repo,
-  type Worktree,
-} from "sylva-shared";
+import { circleMembers, type Assistant, type Repo, type Worktree } from "sylva-shared";
 import { api } from "../lib/api";
 import { hasPrefix, worktreeLabel } from "../lib/branch";
 import { confirm } from "../lib/confirm";
 import { useWords } from "../lib/theme";
 import { useNarrow } from "../lib/viewport";
-import {
-  useAssistants,
-  useInvalidate,
-  useRepos,
-  useWorktrees,
-} from "../lib/queries";
+import { useAssistants, useInvalidate, useRepos, useWorktrees } from "../lib/queries";
 import {
   SIDEBAR_DEFAULT,
   SIDEBAR_MAX,
@@ -142,10 +132,7 @@ function WorktreeRow({
     if (s.view !== "workspace") return false;
     const held = s.pane.worktreeId;
     if (!held) return false;
-    return (
-      held === worktree.id ||
-      (circleMembers(held)?.includes(worktree.id) ?? false)
-    );
+    return held === worktree.id || (circleMembers(held)?.includes(worktree.id) ?? false);
   });
   const spriteState = useSylva((s) => spriteStateFor(s, worktree.id));
   const unseen = useSylva((s) => s.unseenActivity[worktree.id] ?? false);
@@ -167,11 +154,7 @@ function WorktreeRow({
   const selecting = selection !== null;
   const picked = selection?.includes(worktree.id) ?? false;
 
-  const activate = (e: {
-    shiftKey: boolean;
-    metaKey: boolean;
-    ctrlKey: boolean;
-  }) => {
+  const activate = (e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
     const store = useSylva.getState();
     const wantsSet = e.shiftKey || e.metaKey || e.ctrlKey;
     // Once picking, a plain click keeps picking — you are mid-gesture, and
@@ -227,10 +210,7 @@ function WorktreeRow({
         }
       >
         {selecting ? (
-          <span
-            className={`wt-check ${picked ? "wt-check-on" : ""}`}
-            aria-hidden
-          >
+          <span className={`wt-check ${picked ? "wt-check-on" : ""}`} aria-hidden>
             {picked ? <Check size={12} strokeWidth={3} /> : null}
           </span>
         ) : (
@@ -240,10 +220,7 @@ function WorktreeRow({
           <span className="wt-name">
             {label}
             {worktree.isMain && (
-              <span
-                className="wt-main-tag"
-                data-tip="The repository's original checkout"
-              >
+              <span className="wt-main-tag" data-tip="The repository's original checkout">
                 main
               </span>
             )}
@@ -257,16 +234,10 @@ function WorktreeRow({
       </button>
       <span className="wt-meta">
         {unseen && !open && (
-          <span
-            className="unseen-dot"
-            data-tip="New agent activity you haven't looked at"
-          />
+          <span className="unseen-dot" data-tip="New agent activity you haven't looked at" />
         )}
         {dirtyCount > 0 && (
-          <span
-            className="dirty-count"
-            data-tip="Files changed but not committed"
-          >
+          <span className="dirty-count" data-tip="Files changed but not committed">
             {dirtyCount}
           </span>
         )}
@@ -327,8 +298,7 @@ function AssistantRow({
       s.activeAssistant[assistant.worktreeId] === assistant.id,
   );
 
-  const activate = () =>
-    useSylva.getState().openAssistant(assistant.worktreeId, assistant.id);
+  const activate = () => useSylva.getState().openAssistant(assistant.worktreeId, assistant.id);
 
   const remove = () => {
     void confirm({
@@ -355,12 +325,7 @@ function AssistantRow({
         onClick={activate}
         data-tip={`${assistant.name} · an assistant in ${label}`}
       >
-        <Sprite
-          kind="assistant"
-          state={spriteState}
-          scale={1}
-          title={assistant.name}
-        />
+        <Sprite kind="assistant" state={spriteState} scale={1} title={assistant.name} />
         {unseen && !open && <span className="rail-dot" />}
       </button>
     );
@@ -373,22 +338,14 @@ function AssistantRow({
         onClick={activate}
         data-tip={`${assistant.name} · a second ${words.agent} in ${label}, with its own conversation`}
       >
-        <Sprite
-          kind="assistant"
-          state={spriteState}
-          scale={1}
-          title={assistant.name}
-        />
+        <Sprite kind="assistant" state={spriteState} scale={1} title={assistant.name} />
         <span className="wt-text">
           <span className="wt-name">{assistant.name}</span>
         </span>
       </button>
       <span className="wt-meta">
         {unseen && !open && (
-          <span
-            className="unseen-dot"
-            data-tip="New activity you haven't looked at"
-          />
+          <span className="unseen-dot" data-tip="New activity you haven't looked at" />
         )}
       </span>
       <button
@@ -403,13 +360,7 @@ function AssistantRow({
   );
 }
 
-function RepoGroup({
-  repo,
-  collapsed = false,
-}: {
-  repo: Repo;
-  collapsed?: boolean;
-}) {
+function RepoGroup({ repo, collapsed = false }: { repo: Repo; collapsed?: boolean }) {
   const [expanded, setExpanded] = useState(true);
   const [showNewWorktree, setShowNewWorktree] = useState(false);
   const [removing, setRemoving] = useState<Worktree | null>(null);
@@ -437,10 +388,7 @@ function RepoGroup({
 
   /* git lists worktrees in the order it made them; you arranged them. */
   const order = useSylva((st) => st.worktreeOrder[repo.id]);
-  const trees = useMemo(
-    () => orderWorktrees(listed ?? [], order ?? []),
-    [listed, order],
-  );
+  const trees = useMemo(() => orderWorktrees(listed ?? [], order ?? []), [listed, order]);
   const dragFor = useReorder(
     repo.id,
     trees.map((wt) => wt.id),
@@ -459,9 +407,7 @@ function RepoGroup({
     (s) =>
       (listed ?? []).filter((wt) => {
         const st = s.statuses[wt.id];
-        return st
-          ? st.staged.length + st.unstaged.length + st.untracked.length > 0
-          : false;
+        return st ? st.staged.length + st.unstaged.length + st.untracked.length > 0 : false;
       }).length,
   );
 
@@ -471,12 +417,7 @@ function RepoGroup({
       <div className="rail-group" data-tip={repo.name}>
         {trees.map((wt) => (
           <Fragment key={wt.id}>
-            <WorktreeRow
-              worktree={wt}
-              onRemove={() => {}}
-              collapsed
-              repoName={repo.name}
-            />
+            <WorktreeRow worktree={wt} onRemove={() => {}} collapsed repoName={repo.name} />
             {(byWorktree[wt.id] ?? []).map((a) => (
               <AssistantRow
                 key={a.id}
@@ -498,23 +439,13 @@ function RepoGroup({
           className="repo-toggle"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          data-tip={
-            expanded
-              ? "Hide this repo's worktrees"
-              : "Show this repo's worktrees"
-          }
+          data-tip={expanded ? "Hide this repo's worktrees" : "Show this repo's worktrees"}
         >
-          <ChevronRight
-            size={11}
-            className={`chevron ${expanded ? "open" : ""}`}
-          />
+          <ChevronRight size={11} className={`chevron ${expanded ? "open" : ""}`} />
           <FolderGit2 size={11} className="repo-icon" />
           <span className="repo-name">{repo.name}</span>
           {!repo.available && (
-            <span
-              className="repo-missing"
-              data-tip="Sylva can't find this repository on disk"
-            >
+            <span className="repo-missing" data-tip="Sylva can't find this repository on disk">
               missing
             </span>
           )}
@@ -554,8 +485,7 @@ function RepoGroup({
                 confirmLabel: "Forget it",
                 tone: "danger",
               }).then((ok) => {
-                if (ok)
-                  void api.removeRepo(repo.id).then(() => invalidate.repos());
+                if (ok) void api.removeRepo(repo.id).then(() => invalidate.repos());
               });
             }}
           >
@@ -585,9 +515,7 @@ function RepoGroup({
           {count === 0 && !worktrees.isLoading && (
             <div className="side-note side-note-empty">No worktrees yet.</div>
           )}
-          {worktrees.isError && (
-            <div className="side-note">Couldn't list worktrees</div>
-          )}
+          {worktrees.isError && <div className="side-note">Couldn't list worktrees</div>}
         </div>
       )}
       <NewWorktreeDialog
@@ -606,9 +534,7 @@ function RepoGroup({
           open
           onClose={() => setAddingTo(null)}
           onCreated={(assistant) =>
-            useSylva
-              .getState()
-              .openAssistant(assistant.worktreeId, assistant.id)
+            useSylva.getState().openAssistant(assistant.worktreeId, assistant.id)
           }
         />
       )}
@@ -624,19 +550,11 @@ function RepoGroup({
 }
 
 /** One shared dryad in the sidebar: which trees it tends, and a way back in. */
-function CircleRow({
-  id,
-  collapsed = false,
-}: {
-  id: string;
-  collapsed?: boolean;
-}) {
+function CircleRow({ id, collapsed = false }: { id: string; collapsed?: boolean }) {
   const words = useWords();
   const members = circleMembers(id) ?? [];
   const index = useSylva((s) => s.worktreeIndex);
-  const open = useSylva(
-    (s) => s.view === "workspace" && s.pane.worktreeId === id,
-  );
+  const open = useSylva((s) => s.view === "workspace" && s.pane.worktreeId === id);
   const spriteState = useSylva((s) => spriteStateFor(s, id));
   const unseen = useSylva((s) => s.unseenActivity[id] ?? false);
 
@@ -670,15 +588,9 @@ function CircleRow({
       </button>
       <span className="wt-meta">
         {unseen && !open && (
-          <span
-            className="unseen-dot"
-            data-tip="New agent activity you haven't looked at"
-          />
+          <span className="unseen-dot" data-tip="New agent activity you haven't looked at" />
         )}
-        <span
-          className="circle-count"
-          data-tip={`Worktrees this ${words.agent} tends`}
-        >
+        <span className="circle-count" data-tip={`Worktrees this ${words.agent} tends`}>
           {members.length}
         </span>
       </span>
@@ -702,10 +614,7 @@ function SharedGroup({ collapsed = false }: { collapsed?: boolean }) {
 
   if (collapsed) {
     return (
-      <div
-        className="rail-group rail-group-shared"
-        data-tip={`Shared ${words.agents}`}
-      >
+      <div className="rail-group rail-group-shared" data-tip={`Shared ${words.agents}`}>
         {circles.map((id) => (
           <CircleRow key={id} id={id} collapsed />
         ))}
@@ -719,10 +628,7 @@ function SharedGroup({ collapsed = false }: { collapsed?: boolean }) {
         <span className="repo-toggle repo-shared-head">
           <Users size={11} />
           <span className="repo-name">shared</span>
-          <span
-            className="repo-count"
-            data-tip={`${words.agents} tending more than one worktree`}
-          >
+          <span className="repo-count" data-tip={`${words.agents} tending more than one worktree`}>
             {circles.length}
           </span>
         </span>
@@ -884,9 +790,7 @@ export function Sidebar() {
 
   if (collapsed) {
     return (
-      <aside
-        className={`sidebar sidebar-collapsed ${away ? "sidebar-away" : ""}`}
-      >
+      <aside className={`sidebar sidebar-collapsed ${away ? "sidebar-away" : ""}`}>
         <button
           className="sidebar-toggle"
           onClick={() => useSylva.getState().toggleSidebar()}
@@ -919,10 +823,7 @@ export function Sidebar() {
         style={narrow ? undefined : { width }}
       >
         <div className="sidebar-head">
-          <span
-            className="sidebar-label"
-            data-tip="Every repository you've registered with Sylva"
-          >
+          <span className="sidebar-label" data-tip="Every repository you've registered with Sylva">
             {words.workspace.toLowerCase()}
           </span>
           <button
@@ -940,9 +841,7 @@ export function Sidebar() {
             <RepoGroup key={r.id} repo={r} />
           ))}
           {repos.data?.length === 0 && (
-            <div className="side-note">
-              No repositories yet — plant one below.
-            </div>
+            <div className="side-note">No repositories yet — plant one below.</div>
           )}
         </div>
         <div className="sidebar-foot">

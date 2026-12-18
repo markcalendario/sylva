@@ -5,12 +5,19 @@ import {
   Bot,
   FolderGit2,
   Info,
+  KeyRound,
   SquareTerminal,
   Trees,
   Type,
   Volume2,
 } from "lucide-react";
-import type { AgentSettings, AppPreferences, Repo } from "sylva-shared";
+import type {
+  AgentAuthMode,
+  AgentAuthStatus,
+  AgentSettings,
+  AppPreferences,
+  Repo,
+} from "sylva-shared";
 import { api, ApiFailure } from "../lib/api";
 import { confirm } from "../lib/confirm";
 import { applyMotion, CHAT_MOTIONS, MOTION_LABEL, MOTION_TIP, useChatMotion } from "../lib/motion";
@@ -65,6 +72,12 @@ const SECTIONS = [
     label: "Terminal",
     icon: SquareTerminal,
     note: "The shells the Terminal tab opens, how much they remember, and where a worktree goes when you want a window of its own.",
+  },
+  {
+    id: "signin",
+    label: "Sign-in",
+    icon: KeyRound,
+    note: "Whether agents run on your Claude subscription or an Anthropic API key.",
   },
   {
     id: "agent",
@@ -349,6 +362,10 @@ export function SettingsPage({
           <TerminalAppField value={prefs} onChange={setPrefs} />
         </Section>
 
+        <Section id="signin">
+          <SignInSection />
+        </Section>
+
         <Section id="agent">
           <ModelField
             value={settings.model}
@@ -395,7 +412,7 @@ export function SettingsPage({
         <Section id="about">
           <span className="field-hint">
             Sylva runs entirely on this machine. It talks to git through the real CLI and to Claude
-            through the Agent SDK, using the credentials Claude Code already stores.
+            through the Agent SDK, using the sign-in chosen above.
           </span>
           <div className="settings-control">
             <button
@@ -438,6 +455,149 @@ export function SettingsPage({
         </button>
       </div>
     </div>
+  );
+}
+
+const AUTH_LABEL: Record<AgentAuthMode, string> = {
+  subscription: "Subscription",
+  apiKey: "API key",
+};
+
+/**
+ * Subscription or API key. It saves on its own rather than through the page's
+ * save bar: a key typed into a field should either be saved or gone, not sit in
+ * the page waiting for an unrelated button.
+ */
+function SignInSection() {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState<AgentAuthStatus | null>(null);
+  // Which mode the control shows. Picking API key with no key saved only opens
+  // the key field; nothing changes until a key is saved.
+  const [picked, setPicked] = useState<AgentAuthMode>("subscription");
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api.agentAuth().then((s) => {
+      setStatus(s);
+      setPicked(s.mode);
+    });
+  }, []);
+
+  const apply = async (body: { mode: AgentAuthMode; apiKey?: string | null }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.setAgentAuth(body);
+      setStatus(next);
+      setPicked(next.mode);
+      setKey("");
+      // Plan limits belong to the sign-in that was just replaced.
+      void qc.invalidateQueries({ queryKey: ["usage"] });
+    } catch (e) {
+      setError(e instanceof ApiFailure ? (e.detail ?? e.message) : "Couldn't change the sign-in");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pick = (mode: AgentAuthMode) => {
+    setError(null);
+    setPicked(mode);
+    if (!status || mode === status.mode) return;
+    if (mode === "subscription" || status.hasKey) void apply({ mode });
+  };
+
+  const forget = async () => {
+    const ok = await confirm({
+      title: "Forget the API key?",
+      body: "Sylva deletes the saved key and switches agents back to your Claude subscription. The key itself still works until you revoke it in the Anthropic Console.",
+      confirmLabel: "Forget it",
+      tone: "danger",
+    });
+    if (ok) await apply({ mode: "subscription", apiKey: null });
+  };
+
+  if (!status) return <span className="field-hint">Checking the sign-in…</span>;
+
+  return (
+    <>
+      <div className="field">
+        <span data-tip="What agents sign in with">Agents use</span>
+        <div className="settings-control">
+          <div className="seg" role="group" aria-label="Agents use">
+            {(["subscription", "apiKey"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={picked === m ? "seg-on" : ""}
+                onClick={() => pick(m)}
+                aria-pressed={picked === m}
+                disabled={busy}
+              >
+                {AUTH_LABEL[m]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <span className="field-hint">
+          {picked === "subscription"
+            ? "Your claude.ai plan, through the login Claude Code already has. Usage counts against the plan's limits."
+            : "An Anthropic API key. Usage is billed to the key's Console organization, not your claude.ai plan."}{" "}
+          Switching restarts running sessions. Conversations carry over.
+        </span>
+      </div>
+
+      {picked === "apiKey" && (
+        <div className="field">
+          <span>API key</span>
+          {status.hasKey && (
+            <span className="field-hint">
+              Saved key ends in <code>{status.keyHint}</code>. Paste a new one to replace it.
+            </span>
+          )}
+          <form
+            className="settings-control"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (key.trim()) void apply({ mode: "apiKey", apiKey: key.trim() });
+            }}
+          >
+            <input
+              className="mono-input"
+              type="password"
+              value={key}
+              placeholder="sk-ant-…"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Anthropic API key"
+              onChange={(e) => setKey(e.target.value)}
+            />
+            <button className="btn-primary" type="submit" disabled={busy || !key.trim()}>
+              {busy ? "Saving…" : status.hasKey ? "Replace key" : "Save key"}
+            </button>
+            {status.hasKey && (
+              <button
+                className="btn-quiet"
+                type="button"
+                onClick={() => void forget()}
+                disabled={busy}
+                data-tip="Delete the saved key and go back to the subscription"
+              >
+                Forget key
+              </button>
+            )}
+          </form>
+          <span className="field-hint">
+            Create one in the Anthropic Console under API Keys. It is stored on this machine in{" "}
+            <code>~/.sylva/credentials.json</code>, readable only by you, and never sent back to
+            this page.
+          </span>
+        </div>
+      )}
+      {error && <div className="form-error">{error}</div>}
+    </>
   );
 }
 

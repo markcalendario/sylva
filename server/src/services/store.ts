@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -6,6 +6,8 @@ import {
   GLOBAL_DEFAULTS,
   PREFERENCE_DEFAULTS,
   toPermissionMode,
+  type AgentAuthMode,
+  type AgentAuthStatus,
   type AgentSettings,
   type AppPreferences,
   type Assistant,
@@ -51,6 +53,19 @@ interface SettingsFile {
 }
 
 /**
+ * How agents sign in. Its own file, readable only by you, rather than a field
+ * in settings.json: that file is meant to be opened, copied and backed up, and
+ * an API key should travel with none of those.
+ */
+interface CredentialsFile {
+  mode: AgentAuthMode;
+  apiKey: string | null;
+}
+
+/** Variables that make Claude Code bill an API account instead of the login. */
+const API_CREDENTIAL_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+
+/**
  * Fresh blanks. These must build new arrays and objects every call: the
  * defaults are module-level constants, and handing out the same array means one
  * Store pushing a repo silently edits the default every other Store falls back
@@ -73,6 +88,7 @@ function blankSettings(): SettingsFile {
  *   settings.json          agent defaults, app preferences, worktree overrides
  *   registry.json          repos + session metadata
  *   layout.json            the workspace layout: worktree order, open pane, tabs
+ *   credentials.json       how agents sign in, and the API key if there is one (0600)
  *   sessions/<id>.jsonl    agent transcripts
  *
  * None of it lives in your repository, so none of it can be committed.
@@ -126,6 +142,8 @@ export class Store {
   private registryPath: string;
   private settingsPath: string;
   private layoutPath: string;
+  private credentialsPath: string;
+  private credentials: CredentialsFile = { mode: "subscription", apiKey: null };
   private layoutData: Record<string, unknown> = {};
   private data: RegistryFile = blankRegistry();
   private settings: SettingsFile = blankSettings();
@@ -137,6 +155,7 @@ export class Store {
     this.registryPath = join(this.baseDir, "registry.json");
     this.settingsPath = join(this.baseDir, "settings.json");
     this.layoutPath = join(this.baseDir, "layout.json");
+    this.credentialsPath = join(this.baseDir, "credentials.json");
   }
 
   async init(): Promise<void> {
@@ -175,6 +194,18 @@ export class Store {
           : {};
     } catch {
       this.layoutData = {};
+    }
+
+    try {
+      const parsed = JSON.parse(await readFile(this.credentialsPath, "utf8")) as Partial<
+        Record<keyof CredentialsFile, unknown>
+      >;
+      const apiKey = typeof parsed.apiKey === "string" && parsed.apiKey ? parsed.apiKey : null;
+      // API mode without a key would leave agents with nothing to sign in with.
+      const mode = parsed.mode === "apiKey" && apiKey ? "apiKey" : "subscription";
+      this.credentials = { mode, apiKey };
+    } catch {
+      this.credentials = { mode: "subscription", apiKey: null };
     }
 
     const source = stored ?? legacy;
@@ -312,6 +343,38 @@ export class Store {
     await this.flushSettings();
   }
 
+  /** The sign-in as the browser may see it: never the key itself. */
+  get agentAuth(): AgentAuthStatus {
+    const { mode, apiKey } = this.credentials;
+    return { mode, hasKey: !!apiKey, keyHint: apiKey ? apiKey.slice(-4) : null };
+  }
+
+  /**
+   * Change the sign-in. `apiKey` undefined keeps the saved key, null forgets it,
+   * a string replaces it. The caller has already checked that API mode has a key.
+   */
+  async setAgentAuth(mode: AgentAuthMode, apiKey?: string | null): Promise<void> {
+    const key = apiKey === undefined ? this.credentials.apiKey : apiKey;
+    this.credentials = { mode, apiKey: key };
+    await this.write(this.credentialsPath, this.credentials, 0o600);
+  }
+
+  /**
+   * The environment every Claude Code process Sylva starts runs with.
+   *
+   * Both modes clear the API variables Sylva itself was started with, so the
+   * switch is the one thing that decides: subscription means the stored login
+   * even on a shell that exports a key, and API mode means the saved key.
+   */
+  agentEnv(): Record<string, string | undefined> {
+    const env: Record<string, string | undefined> = { ...process.env };
+    for (const name of API_CREDENTIAL_VARS) delete env[name];
+    if (this.credentials.mode === "apiKey" && this.credentials.apiKey) {
+      env.ANTHROPIC_API_KEY = this.credentials.apiKey;
+    }
+    return env;
+  }
+
   /**
    * The workspace layout, kept here rather than in the browser so every
    * address and device that opens Sylva shows the same workspace. The browser
@@ -357,11 +420,14 @@ export class Store {
    * Write via a temp file and rename. Both files share one chain so a crash
    * mid-write can never leave a half-written file behind, whichever it was.
    */
-  private write(path: string, value: unknown): Promise<void> {
+  private write(path: string, value: unknown, mode?: number): Promise<void> {
     const snapshot = JSON.stringify(value, null, 2);
     this.writeChain = this.writeChain.then(async () => {
       const tmp = `${path}.tmp`;
-      await writeFile(tmp, snapshot, "utf8");
+      await writeFile(tmp, snapshot, { encoding: "utf8", ...(mode ? { mode } : {}) });
+      // writeFile's mode only applies when it creates the file; a temp file
+      // left over from a crash keeps whatever it had.
+      if (mode) await chmod(tmp, mode);
       await rename(tmp, path);
     });
     return this.writeChain;

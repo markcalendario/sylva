@@ -125,6 +125,7 @@ export class CommitMessageService {
         prompt,
         options: {
           cwd,
+          env: this.store.agentEnv(),
           abortController,
           // Everything it needs is in the prompt; no tools means no permission
           // prompts, no filesystem reach, and one round trip.

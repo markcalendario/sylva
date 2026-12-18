@@ -76,6 +76,18 @@ export class UsageService {
    */
   borrowQuery: (() => Query | null) | null = null;
 
+  /** The environment a process stood up for the question runs with. */
+  env: (() => Record<string, string | undefined>) | null = null;
+
+  /**
+   * Forget the reading. The limits belong to the sign-in, so after a switch
+   * the old snapshot describes an account that is no longer in use.
+   */
+  reset(): void {
+    this.cached = null;
+    this.fetchedAtMs = 0;
+  }
+
   /** The last snapshot, refreshing it in the background when it has gone stale. */
   get(): PlanUsage | null {
     if (Date.now() - this.fetchedAtMs > FRESH_MS) void this.refresh().catch(() => {});
@@ -125,7 +137,8 @@ export class UsageService {
 
     // Nothing running to borrow, so stand a process up for the question alone.
     const input = new SilentInput();
-    const q = query({ prompt: input, options: { cwd: process.cwd() } });
+    const env = this.env?.();
+    const q = query({ prompt: input, options: { cwd: process.cwd(), ...(env ? { env } : {}) } });
     try {
       // The loop is what pumps the SDK's message handling; without something
       // draining it, the control response never gets delivered.
