@@ -23,6 +23,13 @@ export interface Words {
   workspace: string;
   /** The session that belongs to no worktree. Title case, as above. */
   grove: string;
+  /**
+   * A second agent inside a worktree that already has one. Lower case: it is
+   * used mid-sentence far more often than it is used as a label.
+   */
+  assistant: string;
+  /** More than one of those. */
+  assistants: string;
   /** What the looping background sound is called. */
   ambience: string;
 }
@@ -35,6 +42,10 @@ export const VOCAB: Record<Theme, Words> = {
     agentsPossessive: "dryads'",
     workspace: "Forest",
     grove: "Grove",
+    // A wisp is the small light that keeps a dryad company in the same tree —
+    // which is exactly what this is, and it is not a second dryad.
+    assistant: "wisp",
+    assistants: "wisps",
     ambience: "forest ambience",
   },
   professional: {
@@ -43,6 +54,8 @@ export const VOCAB: Record<Theme, Words> = {
     agentsPossessive: "agents'",
     workspace: "Workspace",
     grove: "Assistant",
+    assistant: "assistant",
+    assistants: "assistants",
     ambience: "ambience",
   },
 };

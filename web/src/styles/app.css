@@ -1172,6 +1172,52 @@ body:has(.sidebar-resizer-on) {
   color: var(--moss-dim);
 }
 
+/* ── A worktree's assistants, under it ──────────────────────────────────────
+
+   An assistant is a second agent *inside* a worktree, so the row has to say
+   "inside" before it says anything else. It does that three ways at once: the
+   indent, a rule down the left that stops at the last one, and a wisp instead
+   of a dryad. Any one alone would be a detail; together they are a shape you
+   read without looking. */
+.assistant-row {
+  margin-left: var(--pad-3);
+  padding-left: var(--pad-2);
+  border-left: 1px solid var(--pine-3);
+}
+
+.assistant-row .wt-name {
+  color: var(--moss);
+}
+
+.assistant-row.focused .wt-name,
+.assistant-row:hover .wt-name {
+  color: var(--moon);
+}
+
+/* The narrow rail has no room for an indent, so the wisp is simply smaller
+   than the dryad above it — which is the same fact, said in the space there
+   is. */
+.rail-assistant {
+  transform: scale(0.82);
+}
+
+/* Same manners as the remove button beside it: visible enough to find,
+   quiet enough not to compete with the names. */
+.wt-add-assistant {
+  opacity: 0.4;
+  transition: opacity 120ms;
+}
+
+.wt-row:hover .wt-add-assistant,
+.wt-row:focus-within .wt-add-assistant {
+  opacity: 1;
+}
+
+.wt-add-assistant:hover {
+  color: var(--sapling);
+  background: var(--pine-2);
+}
+
 .wt-meta {
   display: flex;
   align-items: center;
@@ -2737,10 +2783,17 @@ button:disabled {
   /* No padding at the foot: the commit box sticks to the bottom edge, and a
      strip of padding under it is a strip of content sliding past in the gap.
      The spacer below gives the last section its breathing room instead. */
-  padding: var(--pad-3) var(--pad-3) 0;
+  padding: 0 var(--pad-3);
   display: flex;
   flex-direction: column;
-  gap: var(--pad-4);
+  gap: var(--pad-3);
+}
+
+/* Top padding as a spacer rather than padding, so the commit box can stick
+   to the very top edge with nothing scrolling past above it. */
+.git-scroll::before {
+  content: "";
+  flex: 0 0 0;
 }
 
 .git-scroll::after {
@@ -2821,18 +2874,23 @@ button:disabled {
   text-align: center;
 }
 
-/* ── Where this branch sits ──────────────────────────────────────────────── */
+/* ── Where this branch sits ──────────────────────────────────────────────────
+   One line: what it tracks, how far it is from its base, and the buttons that
+   act on both. It used to be two lines and a box, ahead of every file. */
 .git-remote {
   display: flex;
-  flex-direction: column;
-  gap: var(--pad-2);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--pad-1) var(--pad-2);
+  min-width: 0;
 }
 
-.git-remote-line {
-  display: flex;
-  align-items: baseline;
-  gap: var(--pad-2);
-  min-width: 0;
+.git-remote .git-ops {
+  margin-left: auto;
+}
+
+.git-remote .git-op {
+  padding: 3px var(--pad-2);
 }
 
 .git-upstream {
@@ -2851,47 +2909,12 @@ button:disabled {
 }
 
 .git-divergence {
-  margin-left: auto;
   flex-shrink: 0;
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
   font-family: var(--font-mono);
   font-size: var(--text-xxs);
-}
-
-/* ── Everything in the worktree at once ──────────────────────────────────
-   Kept in its own strip above the groups, so "all" always means the same
-   thing in the same place and is never a click away from one group's own. */
-.git-work {
-  display: flex;
-  align-items: center;
-  gap: var(--pad-2);
-  padding: var(--pad-1) var(--pad-1) var(--pad-1) var(--pad-2);
-  border: 1px solid var(--pine-3);
-  border-radius: var(--radius);
-  background: var(--pine-1);
-}
-
-.git-work-tally {
-  font-size: var(--text-xs);
-  color: var(--moss);
-}
-
-.git-work-all {
-  margin-left: auto;
-  padding: 2px var(--pad-2);
-  border-radius: var(--radius);
-  font-size: var(--text-xs);
-  color: var(--moss);
-  transition:
-    background 120ms ease,
-    color 120ms ease;
-}
-
-.git-work-all:hover:not(:disabled) {
-  background: var(--pine-3);
-  color: var(--moon);
 }
 
 /* ── The one icon button this panel uses ─────────────────────────────────
@@ -2921,9 +2944,7 @@ button:disabled {
 /* Destroying something is always the last control in a row or a header, and
    always the quiet one until you go for it. It should be reachable without
    being offered. */
-.git-group-discard:hover,
 .git-file-discard:hover,
-.git-discard-all:hover:not(:disabled),
 .file-row-discard:hover {
   color: var(--ember);
   background: var(--ember-dim);
@@ -2933,36 +2954,15 @@ button:disabled {
    a list you are reading should not offer to delete on every line. The two
    "open it somewhere else" controls keep it company: they are answers to a
    question you only ask about the row you are already looking at. */
-.git-file-discard,
-.git-file-open,
-.git-file-external,
 .file-row-external,
 .file-row-discard {
   opacity: 0;
 }
 
-/* The row's own action is the exception: it is the reason the row has a
-   gutter at all, so it is legible before you reach it and only brightens
-   when you do. */
-.git-file-action {
-  opacity: 0.5;
-}
-
-.git-file:hover .git-file-discard,
-.git-file:focus-within .git-file-discard,
-.git-file:hover .git-file-open,
-.git-file:focus-within .git-file-open,
-.git-file:hover .git-file-external,
-.git-file:focus-within .git-file-external,
-.git-file:hover .git-file-action,
-.git-file:focus-within .git-file-action,
 .file-row:hover .file-row-discard,
 .file-row:focus-within .file-row-discard,
 .file-row:hover .file-row-external,
 .file-row:focus-within .file-row-external,
-.git-file-discard:focus-visible,
-.git-file-open:focus-visible,
-.git-file-external:focus-visible,
 .file-row-external:focus-visible,
 .file-row-discard:focus-visible {
   opacity: 1;
@@ -2985,28 +2985,12 @@ button:disabled {
   color: var(--ember);
 }
 
-.git-group-all {
-  padding: 2px var(--pad-1);
-  border-radius: var(--radius);
-  font-size: var(--text-xxs);
-  color: var(--moss-dim);
-  transition:
-    background 120ms ease,
-    color 120ms ease;
-}
-
-.git-group-all:hover {
-  background: var(--pine-3);
-  color: var(--moon);
-}
-
 /* ── A path that has to fit ──────────────────────────────────────────────────
    The name identifies a file; the directories only place it. So the
    directories are what shrinks and takes the ellipsis, and the name — its
    extension included — is pinned and stays readable however narrow the panel
    is dragged. Shared by the change list and by a commit's files, because a
    path is cut the same way wherever it is drawn. */
-.git-file-path,
 .commit-file-path {
   display: flex;
   flex: 1;
@@ -3043,12 +3027,9 @@ button:disabled {
   flex-shrink: 0;
 }
 
-/* ── A group of files ────────────────────────────────────────────────────
-   Three lists that look alike would be one list with headings in it, so each
-   is given a coloured dot and a ruled header: staged is grown, changed is
-   working, new is untracked. The dot is the whole of the colour — the label
-   itself stays plain, which is what keeps three headers in a column from
-   reading as three warnings. */
+/* ── A group of files ──────────────────────────────────────────────────────
+   Two of them, the way every editor has it: Staged Changes and Changes. Each
+   header folds its list away, and its bulk actions wait for the pointer. */
 .git-group {
   display: flex;
   flex-direction: column;
@@ -3057,42 +3038,43 @@ button:disabled {
 .git-group-head {
   display: flex;
   align-items: center;
-  gap: var(--pad-2);
-  padding: 0 var(--pad-1) var(--pad-1) var(--pad-2);
-  margin-bottom: var(--pad-1);
-  border-bottom: 1px solid var(--pine-3);
+  gap: var(--pad-1);
+  min-height: 26px;
+  padding-right: var(--pad-1);
 }
 
-.git-group-dot {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 2px;
-  background: var(--moss-dim);
+.git-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pad-1);
+  padding: 2px var(--pad-1) 2px 0;
+  color: var(--moss);
 }
 
-.git-group-staged .git-group-dot {
-  background: var(--sapling);
-}
-
-.git-group-changed .git-group-dot {
-  background: var(--firefly);
-}
-
-.git-group-new .git-group-dot {
-  background: var(--stream);
+.git-group-toggle:hover {
+  color: var(--moon);
 }
 
 .git-group-title {
-  font-family: var(--font-pixel);
   font-size: var(--text-xs);
-  letter-spacing: var(--track-label);
-  text-transform: lowercase;
-  color: var(--moon);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: inherit;
 }
 
 .git-group-gap {
   flex: 1;
+}
+
+.git-group-acts {
+  display: none;
+  align-items: center;
+}
+
+.git-group-head:hover .git-group-acts,
+.git-group-head:focus-within .git-group-acts {
+  display: inline-flex;
 }
 
 .git-count {
@@ -3156,24 +3138,65 @@ button:disabled {
 .git-file-name {
   flex: 1;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--pad-2);
-  padding: 3px var(--pad-2);
-  font-family: var(--font-mono);
+  padding: 3px var(--pad-1) 3px var(--pad-3);
   font-size: var(--text-sm);
   color: var(--moon);
   text-align: left;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.git-file-name .git-file-glyph {
+  align-self: center;
+}
+
+/* The name keeps its room; the folder after it gives up its end first. */
+.git-file-base {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.git-file-gone {
+  text-decoration: line-through;
+  color: var(--moss);
+}
+
+.git-file-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  color: var(--moss-dim);
+}
+
+/* Shown for the row under the pointer, the focused row and the open one —
+   the rows you are about to act on, and no others. */
 .git-file-acts {
-  display: flex;
+  display: none;
   align-items: center;
   flex-shrink: 0;
-  padding-right: 2px;
+}
+
+.git-file:hover .git-file-acts,
+.git-file:focus-within .git-file-acts,
+.git-file-on .git-file-acts {
+  display: flex;
+}
+
+/* The status letter, always last and always in the same column. */
+.git-letter {
+  flex-shrink: 0;
+  width: 18px;
+  margin-right: var(--pad-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-align: center;
 }
 
 /* ── The commit ──────────────────────────────────────────────────────────
@@ -3197,36 +3220,16 @@ button:disabled {
    and several sticky boxes would stack up and eat the panel. */
 .git-section:not(.git-section-shared) .commit-form {
   position: sticky;
-  bottom: 0;
-  box-shadow: 0 -8px 14px -8px rgb(0 0 0 / 0.4);
-}
-
-.commit-head {
-  display: flex;
-  align-items: center;
-  gap: var(--pad-2);
-  min-width: 0;
-}
-
-.commit-head-dot {
-  background: var(--firefly);
-}
-
-.commit-head-where {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-xxs);
-  color: var(--moss-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 8px 14px -8px rgb(0 0 0 / 0.4);
 }
 
 /* A commit message is read back in a terminal, wrapped at seventy-odd
    columns, so it is written in the face it will be read in. */
 .commit-form textarea {
   resize: vertical;
-  min-height: 64px;
+  min-height: 44px;
   padding: var(--pad-2);
   background: var(--pine-0);
   font-family: var(--font-mono);
@@ -3260,8 +3263,36 @@ button:disabled {
   color: var(--moon);
 }
 
+/* Commit and its menu are one button with a seam, the way an editor draws it. */
+.commit-split {
+  position: relative;
+  flex: 1;
+  display: flex;
+}
+
 .commit-go {
   flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pad-1);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.commit-more {
+  display: inline-flex;
+  align-items: center;
+  padding-left: var(--pad-1);
+  padding-right: var(--pad-1);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid rgb(0 0 0 / 0.25);
+}
+
+.commit-menu {
+  left: 0;
+  right: 0;
 }
 
 /* The last git command's answer. Kept out of the scroll so it can't be
@@ -3386,6 +3417,228 @@ button:disabled {
   color: var(--ember);
 }
 
+/* ── Side by side ──────────────────────────────────────────────────────────
+   Old on the left, new on the right, colour on the cells rather than the row
+   so each side says only what happened to it. A side with nothing to show is
+   hatched, so "removed" and "this line is just shorter" never look alike. */
+.hunk-split {
+  table-layout: fixed;
+}
+
+.hunk-split .dl-col-num {
+  width: 44px;
+}
+
+.hunk-split .dl-text {
+  padding-left: var(--pad-2);
+}
+
+.hunk-split td + td.dl-num {
+  border-left: 1px solid var(--pine-3);
+}
+
+.dl-blank {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--pine-3) 45%, transparent) 4px 5px
+  );
+}
+
+/* ── History ────────────────────────────────────────────────────────────── */
+.git-history-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-3);
+}
+
+.git-subseg {
+  margin-bottom: 0;
+}
+
+.git-subseg button {
+  padding: 2px var(--pad-2);
+  font-size: var(--text-xs);
+}
+
+.git-history-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pad-1);
+  font-size: var(--text-xs);
+  color: var(--moss);
+  cursor: pointer;
+}
+
+.log-list {
+  list-style: none;
+  margin: 0 calc(-1 * var(--pad-2));
+  padding: 0;
+}
+
+.log-row {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-2);
+  height: 26px;
+  padding-right: var(--pad-2);
+  border-radius: var(--radius);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.log-row:hover,
+.log-item-open > .graph-row-anchor .log-row {
+  background: var(--pine-1);
+}
+
+.log-graph {
+  flex: 0 0 var(--log-graph);
+  width: var(--log-graph);
+  overflow: hidden;
+}
+
+.log-graph path {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+/* A merge is hollow: it joins history rather than adding to it. */
+.lane-dot.lane-dot-merge {
+  fill: var(--pine-0);
+  stroke-width: 1.5;
+}
+
+.lane-0 {
+  stroke: var(--firefly);
+  fill: var(--firefly);
+}
+
+.lane-1 {
+  stroke: var(--stream);
+  fill: var(--stream);
+}
+
+.lane-2 {
+  stroke: var(--sapling);
+  fill: var(--sapling);
+}
+
+.lane-3 {
+  stroke: var(--ember);
+  fill: var(--ember);
+}
+
+.lane-4 {
+  stroke: var(--moss);
+  fill: var(--moss);
+}
+
+.lane-5 {
+  stroke: var(--moon);
+  fill: var(--moon);
+}
+
+.log-subject {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--pad-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--moon);
+}
+
+.log-subject-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-author,
+.log-when {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  color: var(--moss-dim);
+  white-space: nowrap;
+}
+
+.log-author {
+  max-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-ref {
+  flex-shrink: 0;
+  max-width: 14ch;
+  padding: 0 5px;
+  border: 1px solid var(--pine-3);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xxs);
+  line-height: 1.5;
+  color: var(--moss);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-ref-head {
+  border-color: var(--firefly-dim);
+  background: var(--firefly-dim);
+  color: var(--moon);
+}
+
+.log-ref-tag {
+  border-style: dashed;
+}
+
+.log-ref-remote {
+  color: var(--moss-dim);
+}
+
+/* An opened commit: its files, with the lanes carried on past them. */
+.log-files {
+  display: flex;
+  align-items: stretch;
+}
+
+/* A wrapper, so the lines stretch to however tall the file list is. */
+.log-graph-through {
+  position: relative;
+}
+
+.log-graph-through svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.log-files-list {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: var(--pad-1);
+}
+
+.log-more {
+  display: block;
+  width: 100%;
+  margin-top: var(--pad-2);
+  padding: var(--pad-1);
+  border: 1px dashed var(--pine-3);
+  border-radius: var(--radius);
+  font-size: var(--text-xs);
+  color: var(--moss);
+}
+
+.log-more:hover:not(:disabled) {
+  color: var(--moon);
+  background: var(--pine-1);
+}
+
 /* ---------- status strip ---------- */
 
 .statusstrip {
@@ -3507,6 +3760,17 @@ button:disabled {
 }
 
 /* ---------- branch picker ---------- */
+
+/* Search box with the Fetch button beside it. */
+.branch-search {
+  display: flex;
+  gap: var(--pad-2);
+}
+
+.branch-search input {
+  flex: 1;
+  min-width: 0;
+}
 
 /* Capped rather than unbounded: a repository with hundreds of branches would
    otherwise push the dialog's buttons off the bottom of the screen. */
@@ -8298,4 +8562,308 @@ a svg,
 .time-row:hover .copy-btn,
 .time-row .copy-btn:focus-visible {
   opacity: 1;
+}
+
+/* ── The Assistants tab ─────────────────────────────────────────────────────
+
+   A worktree's extra agents, and the conversation of whichever you are
+   reading. The picker is a row of creatures rather than a list of names, for
+   the same reason the sidebar is: the face carries the state, so "which of
+   these is stuck waiting for me" is answered before you have read a word.
+
+   The transcript below it is the ordinary agent panel, unchanged. That is the
+   point — an assistant is not a lesser thing with a smaller chat window, it is
+   the same conversation in the same worktree. */
+.assistants-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.assistant-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-2);
+  padding: var(--pad-2) var(--pad-3);
+  border-bottom: 1px solid var(--pine-3);
+}
+
+.assistant-picker {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--pad-2);
+  flex-wrap: wrap;
+}
+
+.assistant-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-2);
+  padding: 2px var(--pad-2) 2px 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--moss);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.assistant-chip:hover {
+  background: var(--pine-2);
+  color: var(--moon);
+}
+
+/* The one being read is stated, not merely tinted: this row is the only thing
+   on screen saying whose transcript is underneath it. */
+.assistant-chip-on {
+  background: var(--pine-2);
+  border-color: var(--pine-1);
+  color: var(--moon);
+}
+
+.assistant-chip-name {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-add {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-1);
+  padding: 3px var(--pad-2);
+  border: 1px dashed var(--pine-1);
+  border-radius: var(--radius);
+  color: var(--moss-dim);
+  font-size: var(--text-xs);
+}
+
+.assistant-add:hover {
+  border-color: var(--sapling);
+  color: var(--sapling);
+}
+
+.assistant-actions {
+  display: flex;
+  gap: var(--pad-1);
+  opacity: 0.45;
+  transition: opacity 120ms;
+}
+
+.assistant-bar:hover .assistant-actions,
+.assistant-bar:focus-within .assistant-actions {
+  opacity: 1;
+}
+
+.assistant-rename {
+  display: flex;
+  align-items: center;
+  gap: var(--pad-1);
+}
+
+.assistant-rename .mono-input {
+  width: 16ch;
+  padding: 2px var(--pad-2);
+  font-size: var(--text-xs);
+}
+
+/* The creature beside the sentence, rather than inside it: a sprite is a block
+   and a hint is a paragraph, and one does not go in the other. */
+.assistant-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pad-3);
+}
+
+.assistant-hint p {
+  margin: 0;
+}
+
+.assistants-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pad-3);
+  padding: var(--pad-4);
+  text-align: center;
+  color: var(--moss);
+}
+
+.assistants-empty p {
+  margin: 0;
+}
+
+.assistants-empty-hint {
+  max-width: 48ch;
+  color: var(--moss-dim);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+/* ---------- phones ---------- */
+
+/* Touch has no hover, so anything that waits for one would never appear.
+   These are the row actions that only show up under the pointer. */
+@media (hover: none) {
+  .browse-pick,
+  .repo-actions,
+  .wt-remove,
+  .wt-add-assistant,
+  .msg-copy,
+  .md-code-copy,
+  .file-row-diff,
+  .etab-close,
+  .tool-open,
+  .fleet-file-diff,
+  .port-table .copy-btn,
+  .time-row .copy-btn,
+  .assistant-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Kept in step with useNarrow() in lib/viewport.ts. One column at a time:
+   the sidebar becomes a drawer over the pane, and every two-column page
+   stacks its rail above its content. */
+@media (max-width: 720px) {
+  /* The visible height, not the layout height — on a phone the browser's own
+     bars come and go, and 100% would put the status strip under them. */
+  .shell {
+    height: 100dvh;
+  }
+
+  .shell-body {
+    position: relative;
+  }
+
+  .sidebar-drawer {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(320px, 86vw);
+    z-index: 20;
+    box-shadow: var(--shadow-raise);
+  }
+
+  .sidebar-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 19;
+    background: var(--scrim);
+  }
+
+  .topbar {
+    padding: var(--pad-2);
+    gap: var(--pad-2);
+  }
+
+  .brand-word,
+  .crumbs {
+    display: none;
+  }
+
+  .dests {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .wt-header {
+    flex-wrap: wrap;
+    padding: var(--pad-2) var(--pad-3);
+    gap: var(--pad-2);
+  }
+
+  .wt-header .tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab {
+    padding: var(--pad-1) var(--pad-3);
+    white-space: nowrap;
+  }
+
+  .git-panel {
+    flex-direction: column;
+  }
+
+  .git-side {
+    width: auto;
+    max-height: 55%;
+    border-right: none;
+    border-bottom: 1px solid var(--pine-3);
+  }
+
+  .files-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+    padding: 0 var(--pad-2) var(--pad-2);
+  }
+
+  .settings-page,
+  .tools-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--pad-3);
+    padding: var(--pad-3);
+  }
+
+  /* The section list turns into a strip across the top you can swipe. */
+  /* Pinned to the second column on a wide screen; here that column would
+     have to be invented, squeezing the first one to nothing. */
+  .settings-save {
+    grid-column: 1;
+  }
+
+  /* The chat needs the whole width. The prompt list beside it would leave a
+     word per line. */
+  .prompt-nav {
+    display: none;
+  }
+
+  /* 70% of a phone is a narrow column; who said what is still clear from
+     which side the bubble sits on. */
+  .msg-block {
+    max-width: 94%;
+  }
+
+  .settings-rail,
+  .tools-rail {
+    position: static;
+    min-width: 0;
+  }
+
+  .settings-rail nav,
+  .tools-rail nav {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .settings-rail-item {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .statusstrip {
+    gap: var(--pad-2);
+    padding: var(--pad-1) var(--pad-2);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* Anything smaller and iOS zooms the whole page in when the field takes
+     focus, and doesn't zoom back out. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PanelsTopLeft } from "lucide-react";
 import { circleMembers, sessionBusy, type BackgroundTask } from "sylva-shared";
 import { api } from "../lib/api";
+import { useWorktreeAssistants } from "../lib/queries";
 
 import { tabCycleChord } from "../lib/shortcuts";
 import { useWords } from "../lib/theme";
@@ -10,6 +11,7 @@ import { spriteStateFor, TABS, useSylva, type Pane, type Tab } from "../state/st
 import { BranchName } from "./BranchName";
 import { Sprite } from "../sprites/Sprite";
 import { AgentPanel } from "./AgentPanel";
+import { AssistantsPanel } from "./AssistantsPanel";
 import { FilesPanel } from "./FilesPanel";
 import { GitPanel } from "./GitPanel";
 import { TerminalPanel } from "./TerminalPanel";
@@ -20,6 +22,7 @@ const TAB_LABEL: Record<Tab, string> = {
   files: "Files",
   git: "Git",
   terminal: "Terminal",
+  assistants: "Assistants",
 };
 
 /** Named once, in the tooltips, so the shortcut is findable without the Help. */
@@ -71,6 +74,8 @@ function TabBadge({
   terminalCount,
   anyLive,
   agentState,
+  assistantCount,
+  assistantState,
   words,
 }: {
   tab: Tab;
@@ -78,6 +83,10 @@ function TabBadge({
   terminalCount: number;
   anyLive: boolean;
   agentState: AgentTabState;
+  /** How many assistants this worktree holds. */
+  assistantCount: number;
+  /** The loudest thing any of them is doing, for the tab's own mark. */
+  assistantState: AgentTabState;
   words: Words;
 }) {
   if (tab === "agent") {
@@ -86,6 +95,31 @@ function TabBadge({
     if (agentState === "idle") return null;
     const tip = agentTip(agentState, words);
     return <span className={`tab-state tab-state-${agentState}`} data-tip={tip} aria-label={tip} />;
+  }
+
+  if (tab === "assistants") {
+    if (assistantCount === 0) return null;
+    // The same indicator the Agent tab wears, for the loudest of them: one of
+    // these waiting on a permission is exactly as stuck as the main agent is,
+    // and a plain count would say nothing about it.
+    if (assistantState !== "idle") {
+      const tip = `${assistantCount} here · ${agentTip(assistantState, words)}`;
+      return (
+        <span
+          className={`tab-state tab-state-${assistantState}`}
+          data-tip={tip}
+          aria-label={tip}
+        />
+      );
+    }
+    return (
+      <span
+        className="tab-count"
+        data-tip={`${assistantCount} assistant${assistantCount === 1 ? "" : "s"} in this worktree`}
+      >
+        {assistantCount}
+      </span>
+    );
   }
 
   if (tab === "terminal") {
@@ -119,6 +153,7 @@ const TAB_TIP: Record<Tab, string> = {
   files: "Live feed of files changing in this worktree",
   git: "Stage, diff, commit, push and pull",
   terminal: "Real shells in this worktree — as many as you need",
+  assistants: "Extra agents in this same worktree, each with its own conversation",
 };
 
 /** One worktree, with its header and its tabs. */
@@ -194,6 +229,29 @@ export function WorktreePane({ pane }: { pane: Pane }) {
           .join("  +  ")
       : "",
   );
+
+  /**
+   * The assistants in this worktree.
+   *
+   * Only for a single worktree: an assistant belongs to one tree, so a circle —
+   * which is several — has no such tab and asks for no such list.
+   */
+  const assistants = useWorktreeAssistants(circle ? null : targetId);
+  const assistantIds = (assistants.data ?? []).map((a) => a.id);
+  const assistantKey = assistantIds.join(",");
+  /**
+   * The loudest thing any of them is doing, in the order that matters: one
+   * waiting on you outranks one working, which outranks one that has finished.
+   * The tab wears this the way the Agent tab wears its own.
+   */
+  const assistantState = useSylva((s): AgentTabState => {
+    const ids = assistantKey ? assistantKey.split(",") : [];
+    if (ids.some((id) => (s.pendingPermissions[id]?.length ?? 0) > 0)) return "blocked";
+    if (ids.some((id) => sessionBusy(s.sessions[id]))) return "working";
+    if (ids.some((id) => s.sessions[id]?.status === "errored")) return "errored";
+    if (ids.some((id) => s.celebrating[id])) return "done";
+    return "idle";
+  });
 
   /** What the Agent tab's own indicator says, without opening it. */
   const agentState: AgentTabState =
@@ -333,7 +391,7 @@ export function WorktreePane({ pane }: { pane: Pane }) {
         </div>
         <OpenExternallyButtons members={members} />
         <nav className="tabs">
-          {TABS.map((t) => (
+          {(circle ? TABS.filter((t) => t !== "assistants") : TABS).map((t) => (
             <button
               key={t}
               className={`tab ${pane.tab === t ? "tab-on" : ""}`}
@@ -347,6 +405,8 @@ export function WorktreePane({ pane }: { pane: Pane }) {
                 terminalCount={terminalCount}
                 anyLive={anyLive}
                 agentState={agentState}
+                assistantCount={assistantIds.length}
+                assistantState={assistantState}
                 words={words}
               />
             </button>
@@ -391,6 +451,9 @@ export function WorktreePane({ pane }: { pane: Pane }) {
             selection={pane.diff}
             onSelect={(selection) => store.setPaneDiff(selection)}
           />
+        )}
+        {pane.tab === "assistants" && !circle && (
+          <AssistantsPanel worktreeId={targetId} branch={status?.branch ?? null} />
         )}
         {pane.tab === "terminal" && <TerminalPanel members={members} />}
       </div>

@@ -4,11 +4,13 @@ import type {
   AgentEvent,
   AgentSettings,
   AppPreferences,
+  Assistant,
   Attachment,
   BranchInfo,
   ChangedLines,
   CommitDetail,
   CommitGraph,
+  CommitLog,
   CommitManyResult,
   CreatedWorktree,
   CreateTerminalRequest,
@@ -114,6 +116,23 @@ export const api = {
       body: JSON.stringify({ force, deleteBranch }),
     }),
 
+  /** Every assistant in a repo, across its worktrees; the sidebar groups them. */
+  listAssistants: (repoId: string) => request<Assistant[]>(`/api/repos/${repoId}/assistants`),
+  worktreeAssistants: (worktreeId: string) =>
+    request<Assistant[]>(`/api/worktrees/${worktreeId}/assistants`),
+  createAssistant: (worktreeId: string, name: string) =>
+    request<Assistant>(`/api/worktrees/${worktreeId}/assistants`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  renameAssistant: (assistantId: string, name: string) =>
+    request<Assistant>(`/api/assistants/${assistantId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  removeAssistant: (assistantId: string) =>
+    request<{ ok: true }>(`/api/assistants/${assistantId}`, { method: "DELETE" }),
+
   getFocus: () => request<{ worktreeId: string | null }>("/api/focus"),
   setFocus: (worktreeId: string | null) =>
     request<{ worktreeId: string | null }>("/api/focus", {
@@ -171,6 +190,8 @@ export const api = {
     }),
 
   branches: (repoId: string) => request<BranchInfo[]>(`/api/repos/${repoId}/branches`),
+  fetchRepo: (repoId: string) =>
+    request<{ ok: true }>(`/api/repos/${repoId}/fetch`, { method: "POST", body: "{}" }),
   push: (worktreeId: string, setUpstream: boolean) =>
     request<{ output: string }>(`/api/worktrees/${worktreeId}/push`, {
       method: "POST",
@@ -217,6 +238,8 @@ export const api = {
       body: JSON.stringify({ requestId, answer }),
     }),
   graph: (worktreeId: string) => request<CommitGraph>(`/api/worktrees/${worktreeId}/graph`),
+  log: (worktreeId: string, skip: number, all: boolean) =>
+    request<CommitLog>(`/api/worktrees/${worktreeId}/log?skip=${skip}&all=${all ? "1" : "0"}`),
   commitDetail: (worktreeId: string, sha: string) =>
     request<CommitDetail>(`/api/worktrees/${worktreeId}/commits/${sha}`),
   commitDiff: (worktreeId: string, sha: string, path: string) =>

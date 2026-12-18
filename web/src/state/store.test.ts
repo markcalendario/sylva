@@ -277,18 +277,20 @@ describe("cycling the pane's tabs", () => {
     expect(tab()).toBe("git");
     cycleActiveTab(1);
     expect(tab()).toBe("terminal");
+    cycleActiveTab(1);
+    expect(tab()).toBe("assistants");
   });
 
-  it("wraps from Terminal back to Agent", () => {
+  it("wraps from the last tab back to Agent", () => {
     const { cycleActiveTab, setPaneTab } = useSylva.getState();
-    setPaneTab("terminal");
+    setPaneTab("assistants");
     cycleActiveTab(1);
     expect(tab()).toBe("agent");
   });
 
   it("walks backwards, wrapping the other way", () => {
     useSylva.getState().cycleActiveTab(-1);
-    expect(tab()).toBe("terminal");
+    expect(tab()).toBe("assistants");
   });
 
   it("does nothing while the settings page covers the tabs", () => {

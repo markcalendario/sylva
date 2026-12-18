@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { GraphCommit } from "sylva-shared";
 import { useCommitDetail, useGraph } from "../lib/queries";
-import type { DiffSelection } from "../state/store";
+import { useSylva, type DiffSelection } from "../state/store";
 import { FileGlyph, splitPath } from "./FileGlyph";
 import { HoverCard } from "./HoverCard";
 
@@ -24,7 +24,8 @@ export function CommitGraph({
   selection: DiffSelection | null;
   onSelect: (selection: DiffSelection | null) => void;
 }) {
-  const graph = useGraph(worktreeId);
+  const head = useSylva((s) => s.statuses[worktreeId]?.head);
+  const graph = useGraph(worktreeId, head);
   /**
    * One commit open at a time. Several open at once turns the panel into a
    * wall of paths, and the diff beside it can only ever be about one of them.
@@ -207,7 +208,7 @@ function CommitRow({
 }
 
 /** Every file one commit touched, each opening its diff as that commit left it. */
-function CommitFiles({
+export function CommitFiles({
   worktreeId,
   sha,
   selection,
@@ -278,7 +279,7 @@ function CommitFiles({
   );
 }
 
-function CommitCard({ commit }: { commit: GraphCommit }) {
+export function CommitCard({ commit }: { commit: GraphCommit }) {
   const sameIdentity =
     !commit.committer ||
     (commit.committer === commit.author && commit.committerEmail === commit.authorEmail);

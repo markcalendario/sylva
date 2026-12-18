@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   circleMembers,
   GROVE_ID,
+  isAssistantId,
   TERMINAL_SCROLLBACK_MAX,
   TERMINAL_SCROLLBACK_MIN,
   type Attachment,
@@ -88,6 +89,12 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: AppContext): void
    */
   const requireTarget = async (targetId: string): Promise<void> => {
     if (targetId === GROVE_ID) return;
+    // An assistant is real if the registry says so — and its worktree has to
+    // still be there, which is what resolving it checks.
+    if (isAssistantId(targetId)) {
+      await workspace.resolveAssistant(targetId);
+      return;
+    }
     const members = circleMembers(targetId);
     if (members) {
       // Every member has to be real, or the circle isn't the one you asked for.

@@ -188,7 +188,22 @@ const BlockRow = memo(
   (prev, next) => prev.fresh === next.fresh && sameBlock(prev.block, next.block),
 );
 
-export function AgentPanel({ worktreeId }: { worktreeId: string }) {
+export function AgentPanel({
+  worktreeId,
+  reaches,
+}: {
+  worktreeId: string;
+  /**
+   * The worktrees this session can actually touch, when that isn't something
+   * the id can answer for itself.
+   *
+   * A worktree id is its own answer and a circle id carries its members, but an
+   * assistant's id is a handle to a record on the server — so the panel is told
+   * which tree it is sitting in rather than guessing, and `@` searches the
+   * files it can really reach.
+   */
+  reaches?: string[];
+}) {
   const words = useWords();
   const transcript = useSylva((s) => s.transcripts[worktreeId] ?? NO_EVENTS);
   const session = useSylva((s) => s.sessions[worktreeId]);
@@ -229,7 +244,11 @@ export function AgentPanel({ worktreeId }: { worktreeId: string }) {
    * several, and naming a file in the one it *isn't* pointed at is exactly the
    * case a shared dryad exists for.
    */
-  const members = useMemo(() => circleMembers(worktreeId) ?? [worktreeId], [worktreeId]);
+  const reachKey = reaches?.join(",") ?? "";
+  const members = useMemo(
+    () => (reachKey ? reachKey.split(",") : (circleMembers(worktreeId) ?? [worktreeId])),
+    [reachKey, worktreeId],
+  );
 
   /*
    * What this conversation is about, in git's own words.

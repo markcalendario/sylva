@@ -11,6 +11,7 @@ import { GitError, HttpError } from "./lib/errors.js";
 import { registerAgentRoutes } from "./routes/agent.js";
 import { registerBrowseRoutes } from "./routes/browse.js";
 import { registerGitRoutes } from "./routes/git.js";
+import { registerLayoutRoutes } from "./routes/layout.js";
 import { registerRepoRoutes } from "./routes/repos.js";
 import { registerTerminalRoutes } from "./routes/terminals.js";
 import { registerToolRoutes } from "./routes/tools.js";
@@ -49,6 +50,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   registerBrowseRoutes(app, ctx);
   registerTerminalRoutes(app, ctx);
   registerToolRoutes(app);
+  registerLayoutRoutes(app, ctx);
 
   // Production: serve the built frontend from this same port.
   const webDist = join(dirname(fileURLToPath(import.meta.url)), "../../web/dist");

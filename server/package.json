@@ -10,21 +10,21 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.220",
-    "@fastify/multipart": "^10.1.0",
-    "@fastify/static": "^10.1.2",
-    "@fastify/websocket": "^11.3.0",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.352",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/static": "^10.1.12",
+    "@fastify/websocket": "^11.3.8",
     "chokidar": "^5.0.0",
-    "fastify": "^5.11.0",
+    "fastify": "^5.12.10",
     "node-pty": "^1.1.0",
     "sylva-shared": "^0.1.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "@types/ws": "^8.18.1",
-    "tsx": "^4.23.1",
-    "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
   }
 }

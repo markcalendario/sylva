@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { SpriteState } from "./frames";
+import type { SpriteKind, SpriteState } from "./frames";
 import "./mascot.css";
 
 /*
@@ -38,6 +38,19 @@ const MOUTH_Y = 24.6;
 /** A dome that falls straight into rounded shoulders, filling the box. */
 const BODY =
   "M 4 16 a 12 12 0 0 1 24 0 v 8 a 5.5 5.5 0 0 1 -5.5 5.5 h -13 a 5.5 5.5 0 0 1 -5.5 -5.5 Z";
+
+/**
+ * The assistant's body: the same face in a squarer shell, with an aerial.
+ *
+ * An assistant is a second agent inside a worktree that already has one, so the
+ * two are seen side by side constantly — on the sidebar row and in the picker
+ * above its transcript. Two shapes tell them apart at a glance in a way two
+ * shades of the same grey never would, and the corners do it without needing
+ * any colour at all, which matters in the theme whose whole argument is that
+ * colour is for the three things that carry meaning.
+ */
+const ASSISTANT_BODY =
+  "M 9.5 5.5 h 13 a 5.5 5.5 0 0 1 5.5 5.5 v 13 a 5.5 5.5 0 0 1 -5.5 5.5 h -13 a 5.5 5.5 0 0 1 -5.5 -5.5 v -13 a 5.5 5.5 0 0 1 5.5 -5.5 Z";
 
 /** Both eyes, from a function that draws one. */
 function pair(draw: (cx: number, key: string) => ReactElement) {
@@ -188,15 +201,19 @@ export function Mascot({
   size,
   label,
   tip,
+  kind = "dryad",
 }: {
   state: SpriteState;
   size: number;
   label: string;
   tip: string;
+  /** Which creature: a worktree's, or an assistant's. */
+  kind?: SpriteKind;
 }) {
+  const assistant = kind === "assistant";
   return (
     <div
-      className={`mascot mascot-${state}`}
+      className={`mascot mascot-${state} mascot-kind-${kind}`}
       role="img"
       aria-label={label}
       data-tip={tip}
@@ -212,8 +229,23 @@ export function Mascot({
          */}
         <g className="mascot-tilt">
           <g className="mascot-breath">
-            <path className="mascot-skin" d={BODY} />
-            <rect className="mascot-visor" x={6.8} y={9.2} width={18.4} height={11.2} rx={5.6} />
+            {assistant && (
+              <>
+                {/* The aerial, drawn before the body so the body's edge cuts
+                    it off cleanly rather than the stalk sitting on top of it. */}
+                <rect className="mascot-skin" x={15.2} y={1.6} width={1.6} height={5} rx={0.8} />
+                <circle className="mascot-skin" cx={16} cy={1.9} r={1.7} />
+              </>
+            )}
+            <path className="mascot-skin" d={assistant ? ASSISTANT_BODY : BODY} />
+            <rect
+              className="mascot-visor"
+              x={assistant ? 7.6 : 6.8}
+              y={9.2}
+              width={assistant ? 16.8 : 18.4}
+              height={11.2}
+              rx={assistant ? 4.8 : 5.6}
+            />
             <Eyes state={state} />
             <Mouth state={state} />
           </g>

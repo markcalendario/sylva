@@ -183,4 +183,23 @@ describe("fetching before a worktree is grown", () => {
     const worktrees = await ctx.workspace.listWorktrees(ctx.repo.id);
     expect(worktrees.map((w) => w.branch)).not.toContain("feature/doomed");
   });
+
+  it("checks out a branch that only exists on the remote, tracking it", async () => {
+    // Pushed by someone else; our clone has never seen it.
+    await ctx.commitAndPush(ctx.theirs, "remote-only.txt", "feature/theirs");
+
+    const created = await ctx.workspace.createWorktree(ctx.repo.id, {
+      branch: "feature/theirs",
+      pull: true,
+    });
+
+    expect(created.worktree.branch).toBe("feature/theirs");
+    expect(await has(ctx.git, ctx.repo.path, "feature/theirs", "remote-only.txt")).toBe(true);
+    const { stdout } = await ctx.git.run(ctx.repo.path, [
+      "rev-parse",
+      "--abbrev-ref",
+      "feature/theirs@{upstream}",
+    ]);
+    expect(stdout.trim()).toBe("origin/feature/theirs");
+  });
 });

@@ -1,8 +1,16 @@
 import { access, mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type { CreatedWorktree, Repo, Worktree, WorktreePull } from "sylva-shared";
+import {
+  ASSISTANT_PREFIX,
+  MAX_ASSISTANTS_PER_WORKTREE,
+  type Assistant,
+  type CreatedWorktree,
+  type Repo,
+  type Worktree,
+  type WorktreePull,
+} from "sylva-shared";
 import { badRequest, conflict, HttpError, notFound } from "../lib/errors.js";
-import { pathId } from "../lib/id.js";
+import { freshId, now, pathId } from "../lib/id.js";
 import { parseWorktreeList } from "../lib/parse.js";
 import { copyEnvFiles } from "./envFiles.js";
 import type { GitService } from "./git.js";
@@ -13,10 +21,19 @@ export interface ResolvedWorktree {
   worktree: Worktree;
 }
 
+/** An assistant and the worktree it lives in, which is where it runs. */
+export interface ResolvedAssistant {
+  assistant: Assistant;
+  repo: Repo;
+  worktree: Worktree;
+}
+
 /** Repo registry + worktree operations + focus state. */
 export class Workspace {
   private focusedWorktreeId: string | null = null;
   private paneWorktreeIds = new Set<string>();
+  /** Worktree id → the repo it was last found in. See `tryResolveWorktree`. */
+  private worktreeRepo = new Map<string, string>();
   onFocusChange: (worktreeId: string | null) => void = () => {};
   onOpenChange: (entries: { worktreeId: string; path: string }[]) => void = () => {};
 
@@ -175,6 +192,37 @@ export class Workspace {
   }
 
   /**
+   * The remote-tracking ref for a branch that has no local copy, e.g.
+   * `origin/feature/x`. Null when the branch exists locally or on no remote.
+   * `origin` is preferred when several remotes carry the same name.
+   */
+  private async remoteOnlyRef(repoPath: string, branch: string): Promise<string | null> {
+    const local = await this.git
+      .run(repoPath, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`])
+      .then(
+        () => true,
+        () => false,
+      );
+    if (local) return null;
+
+    const { stdout } = await this.git
+      .run(repoPath, ["remote"])
+      .catch(() => ({ stdout: "" }));
+    const remotes = stdout.split("\n").map((r) => r.trim()).filter(Boolean);
+    remotes.sort((a, b) => (a === "origin" ? -1 : b === "origin" ? 1 : 0));
+    for (const remote of remotes) {
+      const found = await this.git
+        .run(repoPath, ["show-ref", "--verify", "--quiet", `refs/remotes/${remote}/${branch}`])
+        .then(
+          () => true,
+          () => false,
+        );
+      if (found) return `${remote}/${branch}`;
+    }
+    return null;
+  }
+
+  /**
    * Bring the repository up to date before a worktree is cut from it.
    *
    * "Pull first" is two different things depending on which branch you are
@@ -280,8 +328,13 @@ export class Workspace {
     const baseRef = freshened?.baseRef ?? opts.baseRef;
 
     const args = ["worktree", "add"];
+    const remoteRef = baseRef ? null : await this.remoteOnlyRef(repo.path, branch);
     if (baseRef) {
       args.push("-b", branch, targetPath, baseRef);
+    } else if (remoteRef) {
+      // Only on the remote: make the local branch here, tracking it, so push
+      // and pull in the new worktree go straight back to where it came from.
+      args.push("--track", "-b", branch, targetPath, remoteRef);
     } else {
       args.push(targetPath, branch);
     }
@@ -344,6 +397,14 @@ export class Workspace {
       ]);
     }
 
+    // The worktree is gone, so its assistants have nowhere to work. Their
+    // sessions are stopped by the caller before we get here; this is the
+    // registration, which would otherwise sit in the sidebar pointing at a
+    // directory that no longer exists.
+    for (const assistant of this.assistantsForWorktree(worktreeId)) {
+      await this.store.removeAssistant(assistant.id);
+    }
+
     if (this.focusedWorktreeId === worktreeId) this.setFocus(null);
   }
 
@@ -354,19 +415,131 @@ export class Workspace {
     return found;
   }
 
+  /**
+   * Every git route starts here, and the plain answer — list every repository's
+   * worktrees until one matches — costs a `git worktree list` per registered
+   * repo, per request. The watcher alone asks several times a second while an
+   * agent writes.
+   *
+   * So the repo a worktree was last found in is remembered and asked first. Only
+   * the *repo* is remembered, never the worktree: its branch and path are still
+   * read fresh, so a checkout or a removal is never answered from memory. A
+   * miss falls back to the full scan.
+   */
   async tryResolveWorktree(worktreeId: string): Promise<ResolvedWorktree | null> {
+    const knownRepoId = this.worktreeRepo.get(worktreeId);
+    const known = knownRepoId ? this.store.repos.find((r) => r.id === knownRepoId) : undefined;
+    if (known) {
+      const found = await this.findIn({ ...known, available: true }, worktreeId);
+      if (found) return found;
+      this.worktreeRepo.delete(worktreeId);
+    }
+
     for (const r of await this.listRepos()) {
-      if (!r.available) continue;
-      let worktrees: Worktree[];
-      try {
-        worktrees = await this.listWorktrees(r.id);
-      } catch {
-        continue;
+      if (!r.available || r.id === knownRepoId) continue;
+      const found = await this.findIn(r, worktreeId);
+      if (found) {
+        this.worktreeRepo.set(worktreeId, r.id);
+        return found;
       }
-      const worktree = worktrees.find((w) => w.id === worktreeId);
-      if (worktree) return { repo: r, worktree };
     }
     return null;
+  }
+
+  private async findIn(repo: Repo, worktreeId: string): Promise<ResolvedWorktree | null> {
+    let worktrees: Worktree[];
+    try {
+      worktrees = await this.listWorktrees(repo.id);
+    } catch {
+      return null;
+    }
+    const worktree = worktrees.find((w) => w.id === worktreeId);
+    return worktree ? { repo, worktree } : null;
+  }
+
+  // ---------- assistants ----------
+
+  /**
+   * The extra agents in a repository, across all of its worktrees.
+   *
+   * Asked per repository rather than per worktree because that is the shape the
+   * sidebar draws: one repo, its worktrees, and under each of them whatever it
+   * is keeping. Thirty worktrees would otherwise be thirty requests to answer a
+   * question about one list.
+   */
+  listAssistants(repoId: string): Assistant[] {
+    this.requireRepo(repoId);
+    return this.store.assistants.filter((a) => a.repoId === repoId);
+  }
+
+  assistantsForWorktree(worktreeId: string): Assistant[] {
+    return this.store.assistants.filter((a) => a.worktreeId === worktreeId);
+  }
+
+  /**
+   * Make a second agent in a worktree that already has one.
+   *
+   * The worktree has to exist — an assistant's whole definition is the
+   * directory it works in — and the name is required, because the one thing
+   * that tells two of them apart on a sidebar row is what you called them.
+   */
+  async createAssistant(worktreeId: string, rawName: string): Promise<Assistant> {
+    const name = rawName.trim();
+    if (!name) throw badRequest("Assistant name is required");
+    const { repo } = await this.resolveWorktree(worktreeId);
+
+    const existing = this.assistantsForWorktree(worktreeId);
+    if (existing.length >= MAX_ASSISTANTS_PER_WORKTREE) {
+      throw badRequest(
+        `A worktree can hold ${MAX_ASSISTANTS_PER_WORKTREE} assistants; remove one first`,
+      );
+    }
+    if (existing.some((a) => a.name.toLowerCase() === name.toLowerCase())) {
+      throw conflict(`This worktree already has an assistant called "${name}"`);
+    }
+
+    const assistant: Assistant = {
+      // Random rather than derived: two assistants in one worktree differ only
+      // by name, and a name is a thing people change.
+      id: `${ASSISTANT_PREFIX}${freshId()}`,
+      worktreeId,
+      repoId: repo.id,
+      name,
+      createdAt: now(),
+    };
+    await this.store.addAssistant(assistant);
+    return assistant;
+  }
+
+  async renameAssistant(assistantId: string, rawName: string): Promise<Assistant> {
+    const name = rawName.trim();
+    if (!name) throw badRequest("Assistant name is required");
+    const current = this.store.assistants.find((a) => a.id === assistantId);
+    if (!current) throw notFound("assistant");
+    const clash = this.assistantsForWorktree(current.worktreeId).some(
+      (a) => a.id !== assistantId && a.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (clash) throw conflict(`This worktree already has an assistant called "${name}"`);
+    const renamed = await this.store.renameAssistant(assistantId, name);
+    if (!renamed) throw notFound("assistant");
+    return renamed;
+  }
+
+  /** Forget one. Idempotent: removing what is already gone is not an error. */
+  async removeAssistant(assistantId: string): Promise<void> {
+    await this.store.removeAssistant(assistantId);
+  }
+
+  /**
+   * Where an assistant runs. Resolved through its worktree every time rather
+   * than from a path stored on the record, so a worktree that has moved or been
+   * removed is found out here rather than by handing an agent a dead directory.
+   */
+  async resolveAssistant(assistantId: string): Promise<ResolvedAssistant> {
+    const assistant = this.store.assistants.find((a) => a.id === assistantId);
+    if (!assistant) throw notFound("assistant");
+    const { repo, worktree } = await this.resolveWorktree(assistant.worktreeId);
+    return { assistant, repo, worktree };
   }
 
   // ---------- focus ----------

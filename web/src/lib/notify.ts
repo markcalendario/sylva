@@ -13,7 +13,12 @@ export function ensureNotifyPermission(): void {
  * and anything worth notifying about has a session; the id is a last resort.
  */
 function label(worktreeId: string): string {
-  const branch = useSylva.getState().sessions[worktreeId]?.branch;
+  const state = useSylva.getState();
+  // An assistant's session carries its worktree's branch, which would name the
+  // tree and not the conversation that wants you. Its own name is better.
+  const assistant = state.assistantIndex[worktreeId];
+  if (assistant) return `${assistant.name} · ${state.sessions[worktreeId]?.branch ?? "assistant"}`;
+  const branch = state.sessions[worktreeId]?.branch;
   return branch ?? `worktree ${worktreeId.slice(0, 8)}`;
 }
 
@@ -27,10 +32,23 @@ function show(worktreeId: string, title: string, body: string): void {
   };
 }
 
-/** True when the user isn't already looking at this worktree. */
+/** True when the user isn't already looking at this session. */
 function backgrounded(worktreeId: string): boolean {
+  const state = useSylva.getState();
+  if (document.hidden) return true;
+  // An assistant is on screen only when its worktree is in the pane, on the
+  // Assistants tab, with this one picked — three things, all of which have to
+  // hold before we stay quiet about it.
+  const assistant = state.assistantIndex[worktreeId];
+  if (assistant) {
+    return !(
+      state.pane.worktreeId === assistant.worktreeId &&
+      state.pane.tab === "assistants" &&
+      state.activeAssistant[assistant.worktreeId] === worktreeId
+    );
+  }
   // Held by the pane counts as being looked at.
-  return useSylva.getState().pane.worktreeId !== worktreeId || document.hidden;
+  return state.pane.worktreeId !== worktreeId;
 }
 
 /**

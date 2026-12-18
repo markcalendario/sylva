@@ -1,16 +1,17 @@
 import { useMemo } from "react";
 import { useHasForest } from "../lib/theme";
 import { Mascot } from "./Mascot";
-import { GRID, PALETTE, SPRITE_FRAMES, SPRITE_SPEED, type SpriteState } from "./frames";
+import { FRAMES, GRID, PALETTE, SPRITE_SPEED, type SpriteKind, type SpriteState } from "./frames";
 import "./sprite.css";
 
 const sheetCache = new Map<string, string>();
 
 /** Render a state's frames into a horizontal sprite-sheet PNG (data URI). */
-function buildSheet(state: SpriteState): string {
-  const cached = sheetCache.get(state);
+function buildSheet(kind: SpriteKind, state: SpriteState): string {
+  const key = `${kind}:${state}`;
+  const cached = sheetCache.get(key);
   if (cached) return cached;
-  const frames = SPRITE_FRAMES[state];
+  const frames = FRAMES[kind][state];
   const canvas = document.createElement("canvas");
   canvas.width = GRID * frames.length;
   canvas.height = GRID;
@@ -28,7 +29,7 @@ function buildSheet(state: SpriteState): string {
     }
   });
   const uri = canvas.toDataURL("image/png");
-  sheetCache.set(state, uri);
+  sheetCache.set(key, uri);
   return uri;
 }
 
@@ -60,6 +61,8 @@ interface SpriteProps {
   /** Pixel scale factor; 2 → 32px, 4 → 64px. */
   scale?: number;
   title?: string;
+  /** Which creature: a worktree's dryad, or an assistant's wisp. */
+  kind?: SpriteKind;
 }
 
 /**
@@ -70,13 +73,14 @@ interface SpriteProps {
  * around a square of that size: a worktree header, a fleet row, the About
  * dialog. Swapping the drawing must not move anything beside it.
  */
-export function Sprite({ state, scale = 2, title }: SpriteProps) {
+export function Sprite({ state, scale = 2, title, kind = "dryad" }: SpriteProps) {
   const hasForest = useHasForest();
-  const sheet = useMemo(() => (hasForest ? buildSheet(state) : ""), [state, hasForest]);
+  const sheet = useMemo(() => (hasForest ? buildSheet(kind, state) : ""), [kind, state, hasForest]);
 
   if (!hasForest) {
     return (
       <Mascot
+        kind={kind}
         state={state}
         size={GRID * scale}
         label={title ? `${title}: ${state}` : `status: ${state}`}
@@ -85,7 +89,7 @@ export function Sprite({ state, scale = 2, title }: SpriteProps) {
     );
   }
 
-  const frames = SPRITE_FRAMES[state].length;
+  const frames = FRAMES[kind][state].length;
   const size = GRID * scale;
   return (
     <div

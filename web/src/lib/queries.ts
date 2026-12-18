@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 import type { FileEvent } from "sylva-shared";
 import { api } from "./api";
@@ -12,6 +12,29 @@ export function useWorktrees(repoId: string) {
   return useQuery({
     queryKey: ["worktrees", repoId],
     queryFn: () => api.listWorktrees(repoId),
+  });
+}
+
+/**
+ * The extra agents in a repository, by worktree.
+ *
+ * One query per repository rather than per worktree: the sidebar draws every
+ * worktree of a repo at once, and a query each would be thirty requests for
+ * one list. Callers filter by worktree themselves.
+ */
+export function useAssistants(repoId: string) {
+  return useQuery({
+    queryKey: ["assistants", repoId],
+    queryFn: () => api.listAssistants(repoId),
+  });
+}
+
+/** The same list for one worktree, which is all a pane knows about itself. */
+export function useWorktreeAssistants(worktreeId: string | null) {
+  return useQuery({
+    queryKey: ["assistants", "worktree", worktreeId],
+    queryFn: () => api.worktreeAssistants(worktreeId as string),
+    enabled: worktreeId !== null,
   });
 }
 
@@ -68,11 +91,30 @@ export function usePreferences() {
   return useQuery({ queryKey: ["preferences"], queryFn: api.preferences, staleTime: 60_000 });
 }
 
-export function useGraph(worktreeId: string | null) {
+/**
+ * Keyed on HEAD as well as the worktree: a commit, pull or checkout moves HEAD,
+ * the status that carries it arrives over the socket, and the history redraws
+ * on its own — whoever made the commit, the app or the agent.
+ */
+export function useGraph(worktreeId: string | null, head?: string | null) {
   return useQuery({
-    queryKey: ["graph", worktreeId],
+    queryKey: ["graph", worktreeId, head ?? null],
     queryFn: () => api.graph(worktreeId as string),
     enabled: worktreeId !== null,
+  });
+}
+
+/** Plain history, paged. Keyed on HEAD for the same reason as `useGraph`. */
+export function useCommitLog(worktreeId: string | null, all: boolean, head?: string | null) {
+  return useInfiniteQuery({
+    queryKey: ["log", worktreeId, all, head ?? null],
+    queryFn: ({ pageParam }) => api.log(worktreeId as string, pageParam, all),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) =>
+      last.hasMore ? pages.reduce((n, p) => n + p.commits.length, 0) : undefined,
+    enabled: worktreeId !== null,
+    // Ref names on other branches can move without HEAD moving here.
+    staleTime: 30_000,
   });
 }
 
@@ -265,6 +307,9 @@ export function useInvalidate() {
     worktrees: (repoId?: string) =>
       void qc.invalidateQueries({ queryKey: repoId ? ["worktrees", repoId] : ["worktrees"] }),
     branches: () => void qc.invalidateQueries({ queryKey: ["branches"] }),
+    /* Both listings — the repo's and the worktree's — hang off one prefix, so
+       one call keeps the sidebar and the pane saying the same thing. */
+    assistants: () => void qc.invalidateQueries({ queryKey: ["assistants"] }),
     status: (worktreeId?: string) =>
       void qc.invalidateQueries({ queryKey: worktreeId ? ["status", worktreeId] : ["status"] }),
     /**

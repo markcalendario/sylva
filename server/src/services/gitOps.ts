@@ -6,7 +6,9 @@ import type {
   ChangedLines,
   CommitDetail,
   CommitGraph,
+  CommitLog,
   CommitManyResult,
+  CommitRef,
   CommitOutcome,
   CommitStats,
   FileChangeKind,
@@ -31,6 +33,7 @@ import {
   parseDiff,
   parseNameStatusZ,
   parseNumstatZ,
+  parseRemoteBranches,
   parseStatusV2,
 } from "../lib/parse.js";
 import type { GitService } from "./git.js";
@@ -109,7 +112,41 @@ function isSubsequence(needle: string, haystack: string): boolean {
 }
 
 /** Everyday git operations on a worktree. All mutations go through the exclusive queue. */
+/** `%D` with `--decorate=full`, e.g. "HEAD -> refs/heads/main, tag: refs/tags/v1". */
+function parseRefs(raw: string): CommitRef[] {
+  return raw
+    .split(", ")
+    .filter(Boolean)
+    .flatMap((ref): CommitRef[] => {
+      if (ref === "HEAD") return [{ name: "HEAD", kind: "head" }];
+      if (ref.startsWith("HEAD -> refs/heads/")) {
+        return [{ name: ref.slice("HEAD -> refs/heads/".length), kind: "head" }];
+      }
+      if (ref.startsWith("tag: refs/tags/")) {
+        return [{ name: ref.slice("tag: refs/tags/".length), kind: "tag" }];
+      }
+      if (ref.startsWith("refs/heads/")) {
+        return [{ name: ref.slice("refs/heads/".length), kind: "branch" }];
+      }
+      // origin/HEAD only repeats which branch the remote calls default.
+      if (ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD")) {
+        return [{ name: ref.slice("refs/remotes/".length), kind: "remote" }];
+      }
+      return [];
+    });
+}
+
+/**
+ * How long a worktree's base branch is trusted before it is looked up again.
+ * The base is origin's default branch, which in practice never moves; this is
+ * only here so a remote whose default *did* change is noticed eventually.
+ */
+const BASE_REF_TTL_MS = 5 * 60_000;
+
 export class GitOps {
+  /** Worktree path → its base ref, so a status read doesn't search for it. */
+  private baseRefs = new Map<string, { ref: string | null; at: number }>();
+
   constructor(
     private git: GitService,
     private workspace: Workspace,
@@ -155,7 +192,25 @@ export class GitOps {
     }
   }
 
+  /**
+   * The base branch, remembered.
+   *
+   * Every status read wants it, and finding it costs up to five git processes —
+   * one `symbolic-ref`, then a `rev-parse` per conventional name until one
+   * exists. Status is read on every burst of file changes, so that was most of
+   * the cost of a status read, spent rediscovering an answer that had not
+   * changed. Fetching, pulling and pushing forget it, since those are what can
+   * make a remote branch appear.
+   */
   private async resolveBaseRef(cwd: string): Promise<string | null> {
+    const cached = this.baseRefs.get(cwd);
+    if (cached && Date.now() - cached.at < BASE_REF_TTL_MS) return cached.ref;
+    const ref = await this.findBaseRef(cwd);
+    this.baseRefs.set(cwd, { ref, at: Date.now() });
+    return ref;
+  }
+
+  private async findBaseRef(cwd: string): Promise<string | null> {
     try {
       const { stdout } = await this.git.run(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
       const ref = stdout.trim().replace("refs/remotes/", "");
@@ -389,7 +444,33 @@ export class GitOps {
     const repo = this.workspace.requireRepo(repoId);
     const worktrees = await this.workspace.listWorktrees(repoId);
     const { stdout } = await this.git.run(repo.path, ["branch", "--list"]);
-    return parseBranches(stdout, worktrees);
+    const local = parseBranches(stdout, worktrees);
+
+    // Remote-only branches, so a teammate's branch on GitHub can be checked
+    // out without first making a local copy by hand. A failure here costs the
+    // remote half of the list, never the local half.
+    const remote = await Promise.all([
+      this.git.run(repo.path, ["remote"]),
+      this.git.run(repo.path, ["for-each-ref", "--format=%(refname)", "refs/remotes"]),
+    ]).then(
+      ([remotes, refs]) =>
+        parseRemoteBranches(
+          refs.stdout,
+          remotes.stdout.split("\n").map((r) => r.trim()).filter(Boolean),
+          new Set(local.map((b) => b.name)),
+        ),
+      () => [],
+    );
+    return [...local, ...remote];
+  }
+
+  /** Update the remote-tracking branches, so the branch list shows what the remote has now. */
+  async fetch(repoId: string): Promise<void> {
+    const repo = this.workspace.requireRepo(repoId);
+    const { stdout: remotes } = await this.git.run(repo.path, ["remote"]);
+    if (!remotes.trim()) throw badRequest("This repository has no remote to fetch from");
+    await this.git.runExclusive(repo.path, ["fetch", "--prune"]);
+    this.baseRefs.clear();
   }
 
   async push(worktreeId: string, setUpstream: boolean): Promise<{ output: string }> {
@@ -401,12 +482,14 @@ export class GitOps {
     }
     const args = setUpstream ? ["push", "--set-upstream", "origin", current.branch] : ["push"];
     const { stderr } = await this.git.runExclusive(worktree.path, args);
+    this.baseRefs.delete(worktree.path);
     return { output: stderr.trim() };
   }
 
   async pull(worktreeId: string): Promise<{ output: string }> {
     const { worktree } = await this.workspace.resolveWorktree(worktreeId);
     const { stderr, stdout } = await this.git.runExclusive(worktree.path, ["pull", "--ff-only"]);
+    this.baseRefs.delete(worktree.path);
     return { output: (stdout + stderr).trim() };
   }
 
@@ -468,6 +551,30 @@ export class GitOps {
       common,
       truncated: ahead.length > cap || behind.length > cap,
     };
+  }
+
+  /**
+   * Plain history, a page at a time — what `git log` would print, with the
+   * parents and ref names the client needs to draw the lanes.
+   *
+   * Topological order, because the lanes are drawn from parent links: in date
+   * order a parent can land above a child whose clock was wrong, and the graph
+   * would have to draw a line upwards. One commit more than the page is asked
+   * for, so "is there more" is known without a second process.
+   */
+  async commitLog(
+    worktreeId: string,
+    { skip = 0, limit = 100, all = false }: { skip?: number; limit?: number; all?: boolean } = {},
+  ): Promise<CommitLog> {
+    const { worktree } = await this.workspace.resolveWorktree(worktreeId);
+    const commits = await this.log(worktree.path, [
+      "--topo-order",
+      `--skip=${skip}`,
+      "-n",
+      String(limit + 1),
+      ...(all ? ["--branches", "--remotes", "--tags", "HEAD"] : ["HEAD"]),
+    ]);
+    return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
   }
 
   /**
@@ -554,7 +661,21 @@ export class GitOps {
     // control character, which a determined message *could* contain; that
     // degrades one commit's metadata rather than corrupting the list.
     const RECORD = "\0";
-    const format = ["%H", "%h", "%s", "%an", "%ar", "%ae", "%aI", "%cn", "%ce", "%cI", "%b"].join(
+    const format = [
+      "%H",
+      "%h",
+      "%s",
+      "%an",
+      "%ar",
+      "%ae",
+      "%aI",
+      "%cn",
+      "%ce",
+      "%cI",
+      "%P",
+      "%D",
+      "%b",
+    ].join(
       FIELD,
     );
     try {
@@ -563,6 +684,8 @@ export class GitOps {
         // `%x00` rather than a literal NUL: the byte we want git to *emit*
         // cannot itself be passed inside an argv string.
         `--format=%x00${format}`,
+        // Full names, so a local "feature/x" can't be mistaken for a remote one.
+        "--decorate=full",
         "--shortstat",
         ...args,
       ]);
@@ -585,10 +708,12 @@ export class GitOps {
             committer,
             committerEmail,
             committerDate,
+            parents,
+            refs,
           ] = fields;
           // The body is the last field, so anything past it is a field
           // separator that appeared inside the message — put it back.
-          const { body, stats } = splitBodyAndStats(fields.slice(10).join(FIELD));
+          const { body, stats } = splitBodyAndStats(fields.slice(12).join(FIELD));
           return {
             sha: sha ?? "",
             short: short ?? "",
@@ -601,6 +726,8 @@ export class GitOps {
             committerEmail: committerEmail ?? "",
             committerDate: committerDate ?? "",
             body,
+            parents: parents ? parents.split(" ").filter(Boolean) : [],
+            refs: parseRefs(refs ?? ""),
             ...(stats ? { stats } : {}),
           };
         });
